@@ -1,0 +1,15 @@
+[package]
+name = "lull"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Quiet procedural audiovisual landscapes"
+repository = "https://github.com/bddap-bot/lull"
+
+[dependencies]
+macroquad = { version = "=0.4.14", features = ["audio"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
