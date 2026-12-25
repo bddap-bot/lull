@@ -49,6 +49,25 @@ python3 -m http.server --directory dist 8000
 Open `http://localhost:8000`. The Pages workflow builds the same Rust source and
 publishes the static site on every push to `main`.
 
+### Browser frame rate
+
+`scripts/measure-web.mjs` prints the frame intervals of the live page, or of another
+build given with `--url`, in a Chromium you name. It needs Node 22 or later. On a Linux
+machine whose screen is off or in use, give it a headless compositor:
+
+```sh
+gamescope --backend headless -W 1920 -H 1080 -r 60 -- \
+  node scripts/measure-web.mjs /path/to/chromium -- --use-angle=vulkan \
+  --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --ignore-gpu-blocklist
+```
+
+Xvfb is no substitute: it copies every frame through the CPU. Check that the renderer
+printed is the GPU you mean to measure.
+
+Intervals stop at the display's refresh, so compare two builds with `--cost`. It lifts
+the limit and splits each shader program's GPU time into vertices, covering pixels
+(fill) and computing their color (shader), then compares sound off with sound on.
+
 ## Steam Big Picture screensaver
 
 Steam shows any folder holding an `index.html` under its
