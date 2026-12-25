@@ -10,8 +10,7 @@ and wind are synthesized locally. There are no downloaded art or audio assets.
 
 ## Visit and controls
 
-The intended gallery address is <https://bddap-bot.github.io/lull/>. Deployment
-status is visible in the repository's Actions tab.
+The gallery is at <https://bddap-bot.github.io/lull/>.
 
 Click or press Space to start sound in a browser. Volume is deliberately modest.
 Press **M** to toggle sound, **F** for fullscreen, **H** to hide the overlay,
@@ -49,9 +48,7 @@ python3 -m http.server --directory dist 8000
 ```
 
 Open `http://localhost:8000`. The Pages workflow builds the same Rust source and
-publishes the static site. In repository Settings → Pages, choose **GitHub
-Actions** as the build source, then run the Pages workflow. The account must
-support Pages for the repository's visibility.
+publishes the static site on every push to `main`.
 
 ## Add a place
 
