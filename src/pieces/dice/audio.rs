@@ -28,7 +28,7 @@ pub fn soundscape() -> Vec<u8> {
             stereo[1] += sample * (0.7 + pan);
         }
         for sample in stereo {
-            wav.extend(((sample * i16::MAX as f64) as i16).to_le_bytes());
+            wav.extend(((sample * 12. * i16::MAX as f64) as i16).to_le_bytes());
         }
     }
     wav
@@ -47,11 +47,23 @@ mod tests {
             .map(|v| i16::from_le_bytes([v[0], v[1]]))
             .collect();
         let peak = samples.iter().map(|x| x.unsigned_abs()).max().unwrap();
-        assert!(peak > 100 && peak < 3000);
+        assert!(peak > 3000 && peak < 30000);
+        let rms = (samples
+            .iter()
+            .map(|x| (*x as f64 / i16::MAX as f64).powi(2))
+            .sum::<f64>()
+            / samples.len() as f64)
+            .sqrt();
+        println!(
+            "dice source: peak {:.2} dBFS, RMS {:.2} dBFS",
+            20. * (peak as f64 / i16::MAX as f64).log10(),
+            20. * rms.log10()
+        );
+        assert!(rms > 0.06 && rms < 0.18);
         for channel in 0..2 {
             let seam =
                 (samples[channel] as i32 - samples[samples.len() - 2 + channel] as i32).abs();
-            assert!(seam < 180, "seam step {seam}");
+            assert!(seam < 2160, "seam step {seam}");
         }
     }
 }
