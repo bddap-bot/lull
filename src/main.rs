@@ -194,18 +194,38 @@ async fn main() {
             lull::Piece::Dice => dice.draw(get_frame_time()),
         }
         if !clean {
+            let mode = if shuffle {
+                "UTC hourly shuffle"
+            } else {
+                "Selected piece"
+            };
+            let audio = if sounds[selected].is_none() {
+                "Audio unavailable"
+            } else if playing {
+                "Sound on · M mute"
+            } else {
+                "Click / Space for sound · M toggle"
+            };
+            let footer = "S Shuffle   F Fullscreen   H Hide";
+            let status = format!("{mode}   {audio}");
+            let font_size = (screen_width() / 34.0).clamp(10.0, 18.0);
+            let title = if selected == 0 {
+                "MOONLIT FOREST"
+            } else {
+                "DICE · INNER LIGHT"
+            };
+            // Atlas growth must happen before any glyph using the old texture is queued.
+            for (text, size) in [
+                ("lull", 30),
+                (title, 16),
+                ("1  Forest 2  Dice", 20),
+                (footer, font_size as u16),
+                (&status, font_size as u16),
+            ] {
+                measure_text(text, None, size, 1.);
+            }
             draw_text("lull", 35., 48., 30., Color::new(0.85, 0.91, 0.95, 0.85));
-            draw_text(
-                if selected == 0 {
-                    "MOONLIT FOREST"
-                } else {
-                    "DICE · INNER LIGHT"
-                },
-                36.,
-                73.,
-                16.,
-                Color::new(0.65, 0.76, 0.84, 0.8),
-            );
+            draw_text(title, 36., 73., 16., Color::new(0.65, 0.76, 0.84, 0.8));
             for (i, label) in ["1  Forest", "2  Dice"].iter().enumerate() {
                 let r = picker_rect(i);
                 draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.06, 0.10, 0.15, 0.9));
@@ -226,21 +246,6 @@ async fn main() {
                     Color::new(0.8, 0.86, 0.92, 0.95),
                 );
             }
-            let mode = if shuffle {
-                "UTC hourly shuffle"
-            } else {
-                "Selected piece"
-            };
-            let audio = if sounds[selected].is_none() {
-                "Audio unavailable"
-            } else if playing {
-                "Sound on · M mute"
-            } else {
-                "Click / Space for sound · M toggle"
-            };
-            let footer = "S Shuffle   F Fullscreen   H Hide";
-            let status = format!("{mode}   {audio}");
-            let font_size = (screen_width() / 34.0).clamp(10.0, 18.0);
             draw_rectangle(
                 0.,
                 screen_height() - 65.,
