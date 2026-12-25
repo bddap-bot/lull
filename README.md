@@ -40,6 +40,7 @@ on keyboard or pointer activity after a two-second grace period. It is an
 application mode; desktop inactivity detection and installation are separate work.
 `--mute` suppresses automatic native playback. `--clean` hides the overlay.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
+`--measure` reports a 30-second sample of frame intervals after startup.
 
 ```sh
 rustup target add wasm32-unknown-unknown

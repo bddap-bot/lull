@@ -1,3 +1,6 @@
+mod geometry;
+#[cfg(target_os = "linux")]
+mod metrics;
 mod pieces;
 use macroquad::{
     audio::{load_sound_from_bytes, play_sound, stop_sound, PlaySoundParams},
@@ -31,8 +34,8 @@ fn conf() -> macroquad::conf::Conf {
             sample_count: 4,
             ..Default::default()
         },
-        draw_call_vertex_capacity: 62000,
-        draw_call_index_capacity: 62000,
+        draw_call_vertex_capacity: 10000,
+        draw_call_index_capacity: 12000,
         ..Default::default()
     }
 }
@@ -66,27 +69,19 @@ async fn main() {
     let mut started = false;
     let mut shuffle = true;
     let mut full = screensaver;
-    let measure = args.iter().any(|x| x == "--measure");
-    let mut frame_times = Vec::<f32>::new();
-    let mut measured = false;
+    #[cfg(target_os = "linux")]
+    let mut metrics = args
+        .iter()
+        .any(|x| x == "--measure")
+        .then(metrics::Metrics::new);
     let began = get_time();
     let mut mouse_previous = mouse_position();
     loop {
         show_mouse(!clean);
         let t = (get_time() - began) as f32;
-        if measure && !measured && t > 2.0 {
-            frame_times.push(get_frame_time() * 1000.0);
-            if t >= 32.0 {
-                frame_times.sort_by(f32::total_cmp);
-                let mean = frame_times.iter().sum::<f32>() / frame_times.len() as f32;
-                eprintln!(
-                    "Frames: {}; mean {:.2} ms; p95 {:.2} ms",
-                    frame_times.len(),
-                    mean,
-                    frame_times[frame_times.len() * 95 / 100]
-                );
-                measured = true;
-            }
+        #[cfg(target_os = "linux")]
+        if let Some(metrics) = &mut metrics {
+            metrics.begin(t);
         }
         let pressed = get_last_key_pressed();
         if screensaver
@@ -190,6 +185,10 @@ async fn main() {
                 font_size,
                 Color::new(0.72, 0.82, 0.88, 0.9),
             );
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(metrics) = &mut metrics {
+            metrics.end(t);
         }
         next_frame().await;
     }

@@ -85,6 +85,13 @@ mod tests {
         assert_ne!(s[100][0], s[100][1]);
         let wav = forest_wav();
         assert_eq!(&wav[..4], b"RIFF");
+        assert_eq!(u32::from_le_bytes(wav[24..28].try_into().unwrap()), RATE);
+        assert_eq!(
+            u32::from_le_bytes(wav[28..32].try_into().unwrap()),
+            RATE * 4
+        );
+        assert_eq!(u16::from_le_bytes(wav[22..24].try_into().unwrap()), 2);
+        assert_eq!(u16::from_le_bytes(wav[34..36].try_into().unwrap()), 16);
         assert_eq!(wav.len(), 44 + s.len() * 4);
     }
 }

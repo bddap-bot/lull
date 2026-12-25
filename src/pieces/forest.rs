@@ -2,7 +2,7 @@ use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
 pub struct Forest {
-    meshes: Vec<Mesh>,
+    geometry: crate::geometry::StaticGeometry,
     sky: Material,
     water: Material,
     water_mesh: Mesh,
@@ -297,7 +297,7 @@ impl Forest {
                 .extend([n, n + 1, n + 2, n + 1, n + 3, n + 2]);
         }
         Self {
-            meshes: b.finish(),
+            geometry: crate::geometry::StaticGeometry::upload(b.finish()),
             sky,
             water,
             water_mesh,
@@ -312,7 +312,7 @@ impl Forest {
         gl_use_material(&self.sky);
         draw_rectangle(0., 0., screen_width(), screen_height(), WHITE);
         gl_use_default_material();
-        set_camera(&Camera3D {
+        let camera = Camera3D {
             position: vec3(0., 4.1, 14.),
             target: vec3(0., 3.7, -24.),
             up: vec3(0., 1., 0.),
@@ -320,10 +320,10 @@ impl Forest {
             z_near: 0.1,
             z_far: 170.,
             ..Default::default()
-        });
-        for mesh in &self.meshes {
-            draw_mesh(mesh);
-        }
+        };
+        set_camera(&camera);
+        self.geometry
+            .draw(macroquad::camera::Camera::matrix(&camera));
         self.water.set_uniform("Time", t);
         gl_use_material(&self.water);
         draw_mesh(&self.water_mesh);

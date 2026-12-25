@@ -13,3 +13,6 @@ macroquad = { version = "=0.4.14", features = ["audio"] }
 lto = true
 codegen-units = 1
 opt-level = 3
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

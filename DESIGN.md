@@ -2,7 +2,8 @@
 
 The Rust library holds UTC-hour selection and audio synthesis. The executable
 owns the window, input, selection state, and sound lifecycle. A piece module
-constructs its static geometry once and draws time-dependent details each frame.
+constructs its static geometry once, uploads immutable GPU buffers, and draws
+time-dependent details each frame.
 Macroquad supplies OpenGL/WebGL, native audio, and Web Audio from one codebase.
 
 The forest uses triangulated rolling snowbanks and branch-level conifer sprays,
