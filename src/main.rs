@@ -86,7 +86,9 @@ async fn main() {
     #[cfg(target_arch = "wasm32")]
     let initial = unsafe { initial_piece() };
     #[cfg(not(target_arch = "wasm32"))]
-    let initial = if args.iter().any(|x| x == "--dice") {
+    let initial = if args.iter().any(|x| x == "--forest") {
+        0
+    } else if args.iter().any(|x| x == "--dice") {
         1
     } else {
         -1

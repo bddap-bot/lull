@@ -1,8 +1,20 @@
+use crate::geometry::{Chunk, Look, StaticGeometry};
+use conifer::Tree;
 use macroquad::prelude::*;
+use miniquad::{VertexAttribute, VertexFormat};
 use std::f32::consts::TAU;
 
+mod atlas;
+mod conifer;
+
+/// Toward the moon.
+const MOON: Vec3 = Vec3::new(0.299, 0.717, -0.629);
+/// Where the scene is seen from, but for a slow drift.
+const EYE: Vec3 = Vec3::new(0., 3.8, 14.);
+
 pub struct Forest {
-    geometry: crate::geometry::StaticGeometry,
+    ground: StaticGeometry,
+    conifers: StaticGeometry,
     sky: Material,
     water: Material,
     water_mesh: Mesh,
@@ -12,6 +24,21 @@ fn hash(n: u32) -> f32 {
     let mut x = n.wrapping_mul(747796405).wrapping_add(2891336453);
     x = ((x >> ((x >> 28) + 4)) ^ x).wrapping_mul(277803737);
     ((x >> 22) ^ x) as f32 / u32::MAX as f32
+}
+
+/// A repeatable stream of random numbers.
+struct Random(u32);
+impl Random {
+    fn new(seed: u32) -> Self {
+        Self(seed.wrapping_mul(2654435769))
+    }
+    fn range(&mut self, low: f32, high: f32) -> f32 {
+        self.0 = self.0.wrapping_add(1);
+        low + (high - low) * hash(self.0)
+    }
+    fn index(&mut self, count: usize) -> usize {
+        (self.range(0., count as f32) as usize).min(count - 1)
+    }
 }
 
 pub fn stream(z: f32) -> f32 {
@@ -26,22 +53,27 @@ fn ground(x: f32, z: f32) -> f32 {
     -0.34 + (1.0 - (-((d / 3.0).powi(2))).exp()) * (1.65 + hills).max(0.9) + (d * 0.025).min(1.4)
 }
 
-fn trees() -> impl Iterator<Item = (u32, Vec3, f32)> {
-    (0..235u32).filter_map(|i| {
+fn trees() -> Vec<Tree> {
+    let place = |i: u32, z: f32, spread: f32, height: f32| {
+        let x = (hash(i * 9 + 2) - 0.5) * spread;
+        let blocked = (x - stream(z)).abs() < 4.4 || (z > 0. && x.abs() < 7.);
+        (!blocked).then(|| Tree::new(i, vec3(x, ground(x, z), z), height))
+    };
+    let grown = (0..235u32).filter_map(|i| {
         let z = 9.0 - hash(i * 9 + 1) * 112.0;
-        let x = (hash(i * 9 + 2) - 0.5) * 110.0;
-        if (x - stream(z)).abs() < 4.4 || (z > 0. && x.abs() < 7.) {
-            None
-        } else {
-            Some((i, vec3(x, ground(x, z), z), 5.0 + hash(i * 9 + 3) * 10.0))
-        }
-    })
+        place(i, z, 110., 5.0 + hash(i * 9 + 3) * 10.0)
+    });
+    let young = (235..290u32).filter_map(|i| {
+        let z = 4.0 - hash(i * 9 + 1) * 62.0;
+        place(i, z, 56., 1.1 + hash(i * 9 + 3) * 2.3)
+    });
+    grown.chain(young).collect()
 }
 
 struct Builder {
     meshes: Vec<Mesh>,
     current: Mesh,
-    trees: Vec<(u32, Vec3, f32)>,
+    trees: Vec<Tree>,
 }
 impl Builder {
     fn new() -> Self {
@@ -60,7 +92,7 @@ impl Builder {
             self.flush();
         }
         let normal = (b - a).cross(c - a).normalize_or_zero();
-        let light = 0.38 + 0.62 * normal.dot(vec3(0.3, 0.72, -0.63)).abs();
+        let light = 0.38 + 0.62 * normal.dot(MOON).abs();
         let offset = self.current.vertices.len() as u16;
         for p in [a, b, c] {
             let fog = (1.0 - (-((p.z - 12.0).abs() / 64.0).powi(2)).exp()).min(0.97);
@@ -89,15 +121,16 @@ impl Builder {
                 ground(p.x, p.z - 0.1) - ground(p.x, p.z + 0.1),
             )
             .normalize();
-            let light = 0.30 + 0.70 * normal.dot(vec3(0.3, 0.72, -0.63)).max(0.0);
+            let light = 0.30 + 0.70 * normal.dot(MOON).max(0.0);
             let mut shade: f32 = 1.0;
-            for &(_, tree, height) in &self.trees {
-                let delta = p - tree;
-                let along = delta.x * -0.43 + delta.z * 0.90;
-                let across = (delta.x * 0.90 + delta.z * 0.43).abs();
-                let reach = height * 0.96;
+            let away = -vec2(MOON.x, MOON.z).normalize();
+            for tree in &self.trees {
+                let delta = vec2(p.x - tree.foot.x, p.z - tree.foot.z);
+                let along = delta.dot(away);
+                let across = delta.perp_dot(away).abs();
+                let reach = tree.height * vec2(MOON.x, MOON.z).length() / MOON.y;
                 if along > 0.0 && along < reach {
-                    let width = (height * 0.22 * (1.0 - along / reach)).max(0.12);
+                    let width = (tree.radius * (1.0 - along / reach)).max(0.12);
                     let edge = ((across - width) / 0.65).clamp(0.0, 1.0);
                     shade = shade.min(0.48 + 0.52 * edge);
                 }
@@ -142,7 +175,7 @@ impl Builder {
                 for vertex in &mut self.current.vertices[len - 6..] {
                     let p = vertex.position;
                     let normal = ((p - center) / (size * size)).normalize_or_zero();
-                    let light = 0.35 + 0.65 * normal.dot(vec3(0.3, 0.72, -0.63)).max(0.0);
+                    let light = 0.35 + 0.65 * normal.dot(MOON).max(0.0);
                     let fog = (1.0 - (-((p.z - 12.0).abs() / 64.0).powi(2)).exp()).min(0.97);
                     let col = (color * light).lerp(vec3(0.078, 0.125, 0.19), fog);
                     vertex.color = Color::new(col.x, col.y, col.z, 1.0).into();
@@ -175,6 +208,17 @@ impl Builder {
     }
 }
 
+fn ground_chunk(mesh: Mesh) -> Chunk {
+    let vertices = mesh.vertices.iter().flat_map(|v| {
+        let color = v.color.map(|c| c as f32 / 255.);
+        v.position.to_array().into_iter().chain(color)
+    });
+    Chunk {
+        vertices: vertices.collect(),
+        indices: mesh.indices,
+    }
+}
+
 impl Forest {
     pub fn soundscape(&self) -> Vec<u8> {
         lull::forest_audio::forest_wav()
@@ -182,7 +226,8 @@ impl Forest {
 
     pub fn new() -> Self {
         let mut b = Builder::new();
-        b.trees = trees().collect();
+        b.trees = trees();
+        let conifers = conifer::upload(&b.trees);
         for iz in -224..40 {
             for ix in -128..128 {
                 let x = ix as f32 * 0.5;
@@ -205,86 +250,6 @@ impl Forest {
                 vec3(r * 1.25, r * 0.46, r * 0.96),
                 vec3(0.37, 0.47, 0.59),
             );
-        }
-        for (i, origin, height) in trees() {
-            let z = origin.z;
-            for side in 0..7 {
-                let angle = side as f32 * TAU / 7.0;
-                let next = (side + 1) as f32 * TAU / 7.0;
-                let radius = 0.12 + height * 0.008;
-                let a = origin + vec3(angle.cos(), 0., angle.sin()) * radius;
-                let b0 = origin + vec3(next.cos(), 0., next.sin()) * radius;
-                let top = origin + vec3(0., height, 0.);
-                b.tri(a, b0, top, vec3(0.10, 0.13, 0.16));
-            }
-            let tiers = if z < -35. { 8 } else { 12 };
-            let twigs = if z < -35. { 3 } else { 6 };
-            for tier in 0..tiers {
-                let frac = tier as f32 / tiers as f32;
-                let y =
-                    height * (0.14 + frac * 0.84) + (hash(i * 37 + tier) - 0.5) * height * 0.045;
-                let crown = 0.14 + hash(i + 71) * 0.15;
-                let radius = height * crown * (1. - frac).powf(0.65 + hash(i + 56) * 0.65);
-                for arm in 0..7 {
-                    if hash(i * 117 + tier * 7 + arm) < 0.19 {
-                        continue;
-                    }
-                    let angle = arm as f32 / 7. * TAU + tier as f32 * 1.71 + hash(i + 13) * TAU;
-                    let angle = angle + (hash(i * 19 + tier * 7 + arm) - 0.5) * 0.35;
-                    let radius = radius * (0.75 + hash(i * 31 + tier * 11 + arm) * 0.45);
-                    let radial = vec3(angle.cos(), 0., angle.sin());
-                    let side = vec3(-angle.sin(), 0., angle.cos());
-                    let root = origin + vec3(0., y, 0.);
-                    let tip = root
-                        + radial * radius
-                        + vec3(0., -(0.18 + hash(i + tier) * 0.3) * radius, 0.);
-                    b.branch(root, tip, 0.07, vec3(0.08, 0.12, 0.15));
-                    for twig in 0..twigs {
-                        let q = (twig as f32 + 0.4) / twigs as f32;
-                        let center = root.lerp(tip, q) + vec3(0., 0.10 * (q * 3.).sin(), 0.);
-                        let width = radius * 0.27 * (1. - q) + 0.04;
-                        for sign in [-1., 1.] {
-                            let end = center
-                                + side * width * sign
-                                + radial * radius * 0.22
-                                + vec3(0., -0.1, 0.);
-                            let foliage =
-                                vec3(0.055, 0.12, 0.14) * (0.8 + hash(i + tier * 7 + twig) * 0.4);
-                            b.branch(center, end, 0.035, foliage);
-                            let needles = if z > -15.0 { 5 } else { 2 };
-                            for needle in 0..needles {
-                                let along = (needle as f32 + 0.3) / needles as f32;
-                                let stem = center.lerp(end, along);
-                                let length = 0.12 + 0.08 * hash(i + needle + twig * 13);
-                                for fan in 0..2 {
-                                    let angle = fan as f32 * 2.1 + twig as f32;
-                                    let tip = stem
-                                        + radial * length
-                                        + vec3(0., angle.sin() * length, 0.)
-                                        + side * angle.cos() * length;
-                                    b.tri(
-                                        stem - radial * 0.012,
-                                        tip,
-                                        stem + radial * 0.028,
-                                        foliage * 1.35,
-                                    );
-                                }
-                            }
-                            if (twig + tier + arm) % 3 != 0 {
-                                let snow = vec3(0.56, 0.67, 0.77) * (0.75 + 0.25 * hash(i + twig));
-                                let a = center + vec3(0., 0.09, 0.);
-                                let tip = end.lerp(center, 0.18) + vec3(0., 0.06, 0.);
-                                let mid = a.lerp(tip, 0.45) + vec3(0., 0.07, 0.);
-                                let width = radial * (0.055 + 0.05 * (1.0 - q));
-                                b.tri(a, mid - width, tip, snow);
-                                b.tri(a, tip, mid + width, snow);
-                                b.tri(a, mid + width, mid + vec3(0., 0.07, 0.), snow);
-                                b.tri(mid + width, tip, mid + vec3(0., 0.07, 0.), snow);
-                            }
-                        }
-                    }
-                }
-            }
         }
         let sky = load_material(
             ShaderSource::Glsl {
@@ -334,7 +299,19 @@ impl Forest {
                 .extend([n, n + 1, n + 2, n + 1, n + 3, n + 2]);
         }
         Self {
-            geometry: crate::geometry::StaticGeometry::upload(b.finish()),
+            ground: StaticGeometry::upload(
+                Look {
+                    vertex: include_str!("forest/ground.vert"),
+                    fragment: include_str!("forest/ground.frag"),
+                    attributes: &[
+                        VertexAttribute::new("position", VertexFormat::Float3),
+                        VertexAttribute::new("color", VertexFormat::Float4),
+                    ],
+                    cutout: None,
+                },
+                b.finish().into_iter().map(ground_chunk).collect(),
+            ),
+            conifers,
             sky,
             water,
             water_mesh,
@@ -352,11 +329,7 @@ impl Forest {
         draw_rectangle(0., 0., screen_width(), screen_height(), WHITE);
         gl_use_default_material();
         let camera = Camera3D {
-            position: vec3(
-                0.18 * (t * 0.022).sin(),
-                3.8 + 0.06 * (t * 0.018).sin(),
-                14.,
-            ),
+            position: EYE + vec3(0.18 * (t * 0.022).sin(), 0.06 * (t * 0.018).sin(), 0.),
             target: vec3(0., 3.7, -24.),
             up: vec3(0., 1., 0.),
             fovy: 52.,
@@ -365,8 +338,9 @@ impl Forest {
             ..Default::default()
         };
         set_camera(&camera);
-        self.geometry
-            .draw(macroquad::camera::Camera::matrix(&camera));
+        let matrix = macroquad::camera::Camera::matrix(&camera);
+        self.conifers.draw(matrix);
+        self.ground.draw(matrix);
         self.water.set_uniform("Time", t);
         gl_use_material(&self.water);
         draw_mesh(&self.water_mesh);

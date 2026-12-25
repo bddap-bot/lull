@@ -6,13 +6,22 @@ constructs its static geometry once, uploads immutable GPU buffers, and draws
 time-dependent details each frame.
 Macroquad supplies OpenGL/WebGL, native audio, and Web Audio from one codebase.
 
-The forest uses triangulated rolling snowbanks and branch-level conifer sprays,
-with snowy upper surfaces, distance haze, animated water, stars, snowfall and a
-subtle auroral veil. The elk crosses for 24 seconds in a nine-minute cycle, first
-appearing after 90 seconds. It is a distant silhouette, not a detailed animal
-model. A very slow, bounded camera drift preserves the composition without navigation.
-Snow lighting includes baked directional tree shadows; water highlights advect
-through procedural eddies. Needle density decreases with distance.
+The forest uses triangulated rolling snowbanks, with distance haze, animated water,
+stars, snowfall and a subtle auroral veil. The elk crosses for 24 seconds in a
+nine-minute cycle, first appearing after 90 seconds. It is a distant silhouette, not a
+detailed animal model. A very slow, bounded camera drift preserves the composition
+without navigation. Snow lighting includes baked directional tree shadows; water
+highlights advect through procedural eddies.
+
+Conifers are grown bough by bough. At startup `forest/atlas.rs` paints needle sprays,
+hanging twigs, snow and bark into one texture. `forest/conifer.rs` bends cards of it
+along each bough: a drooping spray on top, curtains hanging beneath, tufts facing
+outward along it, and a pillow of snow on the loaded ones. Every tree draws its form,
+taper, pitch, lean and fuller side from its seed; the shortest are bushy saplings and
+the weather-damaged have gaps. Moonlight reaching each bough through the crowns is
+worked out once and stored in the vertices. Foliage alpha becomes multisample
+coverage, so nothing needs sorting, and sprays gain coverage with distance to stay
+dense as the texture shrinks.
 
 The audio loop combines filtered seeded noise for wind and water with decaying
 bubble oscillators. A two-second overlap smooths the loop seam. It is synthesized
@@ -51,6 +60,6 @@ This repository does not install a background service.
 A release should record native and browser captures, frame timing, memory use,
 audio peak/RMS and a listening review. A successful workstation run does not
 establish ordinary-laptop performance. Realistic botanical structure is an art
-goal. Current limits include angular snow on branches, simplified tree tiers,
-clean stream banks and imperfect boulder contact. The procedural geometry
+goal. Current limits include motionless boughs, clean stream banks and imperfect
+boulder contact. The procedural geometry
 remains an approximation rather than scanned photorealism.

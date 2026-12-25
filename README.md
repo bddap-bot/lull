@@ -4,7 +4,7 @@ Quiet places, made from code. A growing collection of audiovisual landscapes for
 browsers and native desktops, written in Rust. Each piece owns its visual world
 and its synthesized soundscape.
 
-The first is **Moonlit forest**: snow-laden conifers on rolling ground, a winding
+The first is **Moonlit forest**: snow-laden spruce and fir on rolling ground, a winding
 stream, slow snowfall, a pale auroral veil, and an occasional distant elk. Water
 and wind are synthesized locally. There are no downloaded art or audio assets.
 
@@ -43,6 +43,7 @@ on keyboard or pointer activity after a two-second grace period.
 `--mute` suppresses automatic native playback. `--clean` hides the overlay.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
 `--measure` reports a 30-second sample of frame intervals after startup.
+`--forest` or `--dice` opens that piece; in a browser, `?piece=forest` or `?piece=dice`.
 
 ```sh
 rustup target add wasm32-unknown-unknown
