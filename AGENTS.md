@@ -5,7 +5,8 @@ Read README.md and DESIGN.md before changing the renderer or scene lifecycle.
 
 - One Rust implementation must build for native Linux and WebAssembly.
 - Each piece owns original procedural visuals and an original soundscape.
-- Keep audio modest, user-controllable, and gesture-initiated in browsers.
+- Keep audio modest, user-controllable, and gesture-initiated in browsers,
+  except in the screensaver build.
 - Preserve UTC-hour determinism; use fixed-width integer arithmetic.
 - Avoid unnecessary abstractions while the catalog has one piece.
 - Add comments only when the reason cannot be expressed by the code.

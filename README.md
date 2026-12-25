@@ -35,8 +35,7 @@ cargo clippy --all-targets -- -D warnings
 ```
 
 `--screensaver` opens fullscreen, starts quiet audio, hides the overlay, and exits
-on keyboard or pointer activity after a two-second grace period. It is an
-application mode; desktop inactivity detection and installation are separate work.
+on keyboard or pointer activity after a two-second grace period.
 `--mute` suppresses automatic native playback. `--clean` hides the overlay.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
 `--measure` reports a 30-second sample of frame intervals after startup.
@@ -50,6 +49,25 @@ python3 -m http.server --directory dist 8000
 Open `http://localhost:8000`. The Pages workflow builds the same Rust source and
 publishes the static site on every push to `main`.
 
+## Steam Big Picture screensaver
+
+Steam shows any folder holding an `index.html` under its
+`config/uioverrides/screensavers/` as a screensaver. It starts the page when idle
+and dismisses it on input.
+
+```sh
+sh scripts/build-web.sh --screensaver
+mkdir -p ~/.steam/root/config/uioverrides/screensavers/lull
+cp dist/* ~/.steam/root/config/uioverrides/screensavers/lull/
+```
+
+Choose it under Settings → Customization → Screensaver. The
+build draws at the display's full resolution, up to 30 frames a second, and hides the
+overlay. Its sound starts wherever the browser lets a page play without a click.
+Steam does not: allow it over Steam's DevTools port with a `Runtime.evaluate` that sets
+`userGesture` and dispatches a `touchstart` event on the document.
+`screensaver.nix` packages the build.
+
 ## Add a place
 
 Put each piece in `src/pieces/`, with its own geometry, animation, and audio
@@ -60,5 +78,6 @@ entry wins the next hour. See [the design](DESIGN.md) and the collection epic.
 ## License
 
 Dual licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your
-option. Dependencies retain their own licenses. The web runtime is Macroquad's
-MIT/Apache-2.0 JavaScript adapter, fetched from a pinned revision during builds.
+option. Dependencies retain their own licenses. `web/mq_js_bundle.js` is
+[Macroquad](https://github.com/not-fl3/macroquad)'s MIT/Apache-2.0 JavaScript
+adapter at revision 2c60f754.

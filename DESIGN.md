@@ -26,19 +26,22 @@ browser catches up immediately. Clock synchronization is the operating system's
 responsibility. There is one catalog entry in the first release. Future pieces
 need lifecycle dispatch, crossfades, and distinct audio as they are registered.
 
-## Native screensaver integration
+## Screensaver integration
 
-The native `--screensaver` mode is a launchable fullscreen preview with sound and
-input-to-exit behavior. An eventual desktop adapter should:
+Steam Big Picture runs the web build as a local screensaver page. Steam owns the
+idle timer, input dismissal, running-game check and sleep; the page owns only its
+picture and sound. `data-screensaver` on the page starts sound as soon as the browser
+allows it, caps the frame rate and hides the overlay. The hourly selection is the
+gallery's.
 
-1. Use the desktop's idle-inhibit and lock APIs, never compete with active media.
-2. Launch the native executable on idle with the selected output and modest gain.
-3. Select the same UTC-hour catalog as the browser, including on wake/resume.
-4. Stop on input, lock, suspend, or loss of the display; restore prior audio state.
-5. Provide enable/disable, mute, display choice, and a manual preview.
+The native `--screensaver` mode is a fullscreen launch with sound that exits on
+input. A desktop without such a host needs an adapter that:
 
-Desktop packaging, idle integration, and machine-specific installation are
-separate epic items. This repository does not install a background service.
+1. Uses the desktop's idle-inhibit and lock APIs and never competes with active media.
+2. Launches the native executable on idle with the selected output and modest gain.
+3. Stops it on input, lock, suspend, or loss of the display.
+
+This repository does not install a background service.
 
 ## Validation boundaries
 

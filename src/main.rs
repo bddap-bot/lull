@@ -10,6 +10,7 @@ use macroquad::{
 #[cfg(target_arch = "wasm32")]
 extern "C" {
     fn epoch_seconds() -> f64;
+    fn screensaver_page() -> i32;
 }
 fn epoch() -> u64 {
     #[cfg(target_arch = "wasm32")]
@@ -24,13 +25,23 @@ fn epoch() -> u64 {
             .as_secs()
     }
 }
+fn screensaver() -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        unsafe { screensaver_page() != 0 }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        std::env::args().any(|x| x == "--screensaver")
+    }
+}
 fn conf() -> macroquad::conf::Conf {
     macroquad::conf::Conf {
         miniquad_conf: Conf {
             window_title: "lull · Moonlit forest".into(),
             window_width: 1920,
             window_height: 1080,
-            high_dpi: false,
+            high_dpi: cfg!(target_arch = "wasm32") && screensaver(),
             sample_count: 4,
             ..Default::default()
         },
@@ -42,14 +53,15 @@ fn conf() -> macroquad::conf::Conf {
 #[macroquad::main(conf)]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let screensaver = args.iter().any(|x| x == "--screensaver");
+    let screensaver = screensaver();
+    let native = !cfg!(target_arch = "wasm32");
     let mut clean = screensaver || args.iter().any(|x| x == "--clean");
     let offset = if args.iter().any(|x| x == "--elk-preview") {
         85.
     } else {
         0.
     };
-    if screensaver {
+    if screensaver && native {
         set_fullscreen(true);
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -85,6 +97,7 @@ async fn main() {
         }
         let pressed = get_last_key_pressed();
         if screensaver
+            && native
             && t > 2.
             && (pressed.is_some()
                 || is_mouse_button_pressed(MouseButton::Left)
@@ -96,12 +109,12 @@ async fn main() {
             break;
         }
         mouse_previous = mouse_position();
-        if is_key_pressed(KeyCode::Escape) && !cfg!(target_arch = "wasm32") {
+        if is_key_pressed(KeyCode::Escape) && native {
             break;
         }
         let interaction =
             is_mouse_button_pressed(MouseButton::Left) || is_key_pressed(KeyCode::Space);
-        let auto = !cfg!(target_arch = "wasm32") && !args.iter().any(|x| x == "--mute");
+        let auto = (native || screensaver) && !args.iter().any(|x| x == "--mute");
         if (!started && auto) || (!playing && interaction) || is_key_pressed(KeyCode::M) {
             started = true;
             if let Some(ref sound) = sound {

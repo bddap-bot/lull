@@ -344,8 +344,10 @@ impl Forest {
     pub fn draw(&self, t: f32) {
         clear_background(Color::new(0.04, 0.07, 0.12, 1.));
         self.sky.set_uniform("Time", t);
-        self.sky
-            .set_uniform("Resolution", vec2(screen_width(), screen_height()));
+        self.sky.set_uniform(
+            "Resolution",
+            vec2(screen_width(), screen_height()) * screen_dpi_scale(),
+        );
         gl_use_material(&self.sky);
         draw_rectangle(0., 0., screen_width(), screen_height(), WHITE);
         gl_use_default_material();
