@@ -10,7 +10,9 @@ The forest uses triangulated rolling snowbanks and branch-level conifer sprays,
 with snowy upper surfaces, distance haze, animated water, stars, snowfall and a
 subtle auroral veil. The elk crosses for 24 seconds in a nine-minute cycle, first
 appearing after 90 seconds. It is a distant silhouette, not a detailed animal
-model. The fixed viewpoint limits geometry and avoids requiring navigation.
+model. A very slow, bounded camera drift preserves the composition without navigation.
+Snow lighting includes baked directional tree shadows; water highlights advect
+through procedural eddies. Needle density decreases with distance.
 
 The audio loop combines filtered seeded noise for wind and water with decaying
 bubble oscillators. A two-second overlap smooths the loop seam. It is synthesized
@@ -43,4 +45,6 @@ separate epic items. This repository does not install a background service.
 A release should record native and browser captures, frame timing, memory use,
 audio peak/RMS and a listening review. A successful workstation run does not
 establish ordinary-laptop performance. Realistic botanical structure is an art
-goal; the initial procedural mesh is an approximation, not scanned photorealism.
+goal. Current limits include angular snow on branches, simplified tree tiers,
+clean stream banks and imperfect boulder contact. The procedural geometry
+remains an approximation rather than scanned photorealism.

@@ -20,20 +20,34 @@ pub fn stream(z: f32) -> f32 {
 
 fn ground(x: f32, z: f32) -> f32 {
     let d = (x - stream(z)).abs();
-    let hills = 0.44 * (x * 0.19 + z * 0.11).sin()
-        + 0.30 * (z * 0.27 - x * 0.09).cos()
-        + 0.12 * (x * 0.73 + z * 0.32).sin();
-    -0.34 + (1.0 - (-((d / 3.0).powi(2))).exp()) * (1.05 + hills) + (d * 0.025).min(1.4)
+    let hills = 1.15 * (x * 0.19 + z * 0.11).sin()
+        + 0.65 * (z * 0.27 - x * 0.09).cos()
+        + 0.18 * (x * 0.73 + z * 0.32).sin();
+    -0.34 + (1.0 - (-((d / 3.0).powi(2))).exp()) * (1.65 + hills).max(0.9) + (d * 0.025).min(1.4)
+}
+
+fn trees() -> impl Iterator<Item = (u32, Vec3, f32)> {
+    (0..235u32).filter_map(|i| {
+        let z = 9.0 - hash(i * 9 + 1) * 112.0;
+        let x = (hash(i * 9 + 2) - 0.5) * 110.0;
+        if (x - stream(z)).abs() < 4.4 || (z > 0. && x.abs() < 7.) {
+            None
+        } else {
+            Some((i, vec3(x, ground(x, z), z), 5.0 + hash(i * 9 + 3) * 10.0))
+        }
+    })
 }
 
 struct Builder {
     meshes: Vec<Mesh>,
     current: Mesh,
+    trees: Vec<(u32, Vec3, f32)>,
 }
 impl Builder {
     fn new() -> Self {
         Self {
             meshes: vec![],
+            trees: vec![],
             current: Mesh {
                 vertices: vec![],
                 indices: vec![],
@@ -46,7 +60,7 @@ impl Builder {
             self.flush();
         }
         let normal = (b - a).cross(c - a).normalize_or_zero();
-        let light = 0.54 + 0.46 * normal.dot(vec3(-0.35, 0.85, 0.4)).abs();
+        let light = 0.38 + 0.62 * normal.dot(vec3(0.3, 0.72, -0.63)).abs();
         let offset = self.current.vertices.len() as u16;
         for p in [a, b, c] {
             let fog = (1.0 - (-((p.z - 12.0).abs() / 64.0).powi(2)).exp()).min(0.97);
@@ -75,16 +89,32 @@ impl Builder {
                 ground(p.x, p.z - 0.1) - ground(p.x, p.z + 0.1),
             )
             .normalize();
-            let light = 0.50 + 0.45 * normal.dot(vec3(0.3, 0.88, -0.35)).max(0.0);
-            let drift = 0.97 + 0.03 * (p.x * 2.1 + (p.z * 0.61).sin()).sin();
+            let light = 0.30 + 0.70 * normal.dot(vec3(0.3, 0.72, -0.63)).max(0.0);
+            let mut shade: f32 = 1.0;
+            for &(_, tree, height) in &self.trees {
+                let delta = p - tree;
+                let along = delta.x * -0.43 + delta.z * 0.90;
+                let across = (delta.x * 0.90 + delta.z * 0.43).abs();
+                let reach = height * 0.96;
+                if along > 0.0 && along < reach {
+                    let width = (height * 0.22 * (1.0 - along / reach)).max(0.12);
+                    let edge = ((across - width) / 0.65).clamp(0.0, 1.0);
+                    shade = shade.min(0.48 + 0.52 * edge);
+                }
+            }
+            let drift = 0.94 + 0.06 * (p.x * 2.1 + (p.z * 0.61).sin()).sin();
             let fog = 1.0 - (-((p.z - 12.0).abs() / 64.0).powi(2)).exp();
-            let col = (vec3(0.36, 0.46, 0.59) * light * drift).lerp(vec3(0.078, 0.125, 0.19), fog);
+            let col = (vec3(0.53, 0.65, 0.76) * light * drift * shade)
+                .lerp(vec3(0.078, 0.125, 0.19), fog);
             vertex.color = Color::new(col.x, col.y, col.z, 1.0).into();
         }
     }
     fn ellipsoid(&mut self, center: Vec3, size: Vec3, color: Vec3) {
         for row in 0..8 {
             for column in 0..14 {
+                if self.current.vertices.len() > 59997 {
+                    self.flush();
+                }
                 let point = |r: u32, c: u32| {
                     let latitude = r as f32 / 8.0 * std::f32::consts::PI;
                     let longitude = c as f32 / 14.0 * TAU;
@@ -108,6 +138,15 @@ impl Builder {
                     point(row, column + 1),
                     color,
                 );
+                let len = self.current.vertices.len();
+                for vertex in &mut self.current.vertices[len - 6..] {
+                    let p = vertex.position;
+                    let normal = ((p - center) / (size * size)).normalize_or_zero();
+                    let light = 0.35 + 0.65 * normal.dot(vec3(0.3, 0.72, -0.63)).max(0.0);
+                    let fog = (1.0 - (-((p.z - 12.0).abs() / 64.0).powi(2)).exp()).min(0.97);
+                    let col = (color * light).lerp(vec3(0.078, 0.125, 0.19), fog);
+                    vertex.color = Color::new(col.x, col.y, col.z, 1.0).into();
+                }
             }
         }
     }
@@ -143,6 +182,7 @@ impl Forest {
 
     pub fn new() -> Self {
         let mut b = Builder::new();
+        b.trees = trees().collect();
         for iz in -224..40 {
             for ix in -128..128 {
                 let x = ix as f32 * 0.5;
@@ -158,43 +198,46 @@ impl Forest {
             let side = if i % 2 == 0 { -1.0 } else { 1.0 };
             let x = stream(z) + side * (1.9 + hash(i + 820) * 0.8);
             let r = 0.18 + hash(i + 740) * 0.4;
-            let center = vec3(x, ground(x, z) - 0.03, z);
+            let center = vec3(x, ground(x, z) - r * 0.32, z);
             b.ellipsoid(center, vec3(r * 1.3, r * 0.7, r), vec3(0.12, 0.17, 0.22));
             b.ellipsoid(
-                center + vec3(0.0, r * 0.4, 0.0),
-                vec3(r * 1.25, r * 0.40, r * 0.96),
+                center + vec3(0.0, r * 0.30, 0.0),
+                vec3(r * 1.25, r * 0.46, r * 0.96),
                 vec3(0.37, 0.47, 0.59),
             );
         }
-        for i in 0..235u32 {
-            let z = 9.0 - hash(i * 9 + 1) * 112.0;
-            let x = (hash(i * 9 + 2) - 0.5) * 110.0;
-            if (x - stream(z)).abs() < 4.4 || (z > 0. && x.abs() < 7.) {
-                continue;
+        for (i, origin, height) in trees() {
+            let z = origin.z;
+            for side in 0..7 {
+                let angle = side as f32 * TAU / 7.0;
+                let next = (side + 1) as f32 * TAU / 7.0;
+                let radius = 0.12 + height * 0.008;
+                let a = origin + vec3(angle.cos(), 0., angle.sin()) * radius;
+                let b0 = origin + vec3(next.cos(), 0., next.sin()) * radius;
+                let top = origin + vec3(0., height, 0.);
+                b.tri(a, b0, top, vec3(0.10, 0.13, 0.16));
             }
-            let height = 6.0 + hash(i * 9 + 3) * 9.0;
-            let origin = vec3(x, ground(x, z), z);
-            b.branch(
-                origin,
-                origin + vec3(0., height, 0.),
-                0.14 + height * 0.009,
-                vec3(0.10, 0.13, 0.16),
-            );
-            let tiers = if z < -45. { 10 } else { 17 };
-            let twigs = if z < -45. { 5 } else { 9 };
+            let tiers = if z < -35. { 8 } else { 12 };
+            let twigs = if z < -35. { 3 } else { 6 };
             for tier in 0..tiers {
                 let frac = tier as f32 / tiers as f32;
-                let y = height * (0.14 + frac * 0.84) + (hash(i * 37 + tier) - 0.5) * 0.25;
-                let crown = 0.19 + hash(i + 71) * 0.09;
-                let radius = height * crown * (1. - frac).powf(0.85);
+                let y =
+                    height * (0.14 + frac * 0.84) + (hash(i * 37 + tier) - 0.5) * height * 0.045;
+                let crown = 0.14 + hash(i + 71) * 0.15;
+                let radius = height * crown * (1. - frac).powf(0.65 + hash(i + 56) * 0.65);
                 for arm in 0..7 {
+                    if hash(i * 117 + tier * 7 + arm) < 0.19 {
+                        continue;
+                    }
                     let angle = arm as f32 / 7. * TAU + tier as f32 * 1.71 + hash(i + 13) * TAU;
                     let angle = angle + (hash(i * 19 + tier * 7 + arm) - 0.5) * 0.35;
                     let radius = radius * (0.75 + hash(i * 31 + tier * 11 + arm) * 0.45);
                     let radial = vec3(angle.cos(), 0., angle.sin());
                     let side = vec3(-angle.sin(), 0., angle.cos());
                     let root = origin + vec3(0., y, 0.);
-                    let tip = root + radial * radius + vec3(0., -0.28 * radius, 0.);
+                    let tip = root
+                        + radial * radius
+                        + vec3(0., -(0.18 + hash(i + tier) * 0.3) * radius, 0.);
                     b.branch(root, tip, 0.07, vec3(0.08, 0.12, 0.15));
                     for twig in 0..twigs {
                         let q = (twig as f32 + 0.4) / twigs as f32;
@@ -207,42 +250,36 @@ impl Forest {
                                 + vec3(0., -0.1, 0.);
                             let foliage =
                                 vec3(0.055, 0.12, 0.14) * (0.8 + hash(i + tier * 7 + twig) * 0.4);
-                            b.tri(
-                                center - radial * 0.24,
-                                end,
-                                center + radial * 0.42 + vec3(0., 0.12, 0.),
-                                foliage,
-                            );
-                            b.tri(
-                                center + vec3(0., 0.16, 0.),
-                                end,
-                                center + side * 0.07 * sign,
-                                foliage,
-                            );
-                            if z > -25.0 {
-                                for needle in 0..4 {
-                                    let along = (needle as f32 + 0.3) / 4.0;
-                                    let stem = center.lerp(end, along);
+                            b.branch(center, end, 0.035, foliage);
+                            let needles = if z > -15.0 { 5 } else { 2 };
+                            for needle in 0..needles {
+                                let along = (needle as f32 + 0.3) / needles as f32;
+                                let stem = center.lerp(end, along);
+                                let length = 0.12 + 0.08 * hash(i + needle + twig * 13);
+                                for fan in 0..2 {
+                                    let angle = fan as f32 * 2.1 + twig as f32;
                                     let tip = stem
-                                        + vec3(0.0, 0.14, 0.0)
-                                        + side * sign * 0.12
-                                        + radial * 0.06;
+                                        + radial * length
+                                        + vec3(0., angle.sin() * length, 0.)
+                                        + side * angle.cos() * length;
                                     b.tri(
-                                        stem - radial * 0.018,
+                                        stem - radial * 0.012,
                                         tip,
-                                        stem + radial * 0.018,
-                                        foliage * 1.15,
+                                        stem + radial * 0.028,
+                                        foliage * 1.35,
                                     );
                                 }
                             }
-                            if (twig + tier + arm) % 4 != 0 {
-                                let snow = vec3(0.46, 0.57, 0.68) * (0.8 + 0.2 * hash(i + twig));
-                                b.tri(
-                                    center + vec3(0., 0.18, 0.) - radial * 0.20,
-                                    end.lerp(center, 0.17) + vec3(0., 0.13, 0.),
-                                    center + radial * 0.25 + vec3(0., 0.18, 0.),
-                                    snow,
-                                );
+                            if (twig + tier + arm) % 3 != 0 {
+                                let snow = vec3(0.56, 0.67, 0.77) * (0.75 + 0.25 * hash(i + twig));
+                                let a = center + vec3(0., 0.09, 0.);
+                                let tip = end.lerp(center, 0.18) + vec3(0., 0.06, 0.);
+                                let mid = a.lerp(tip, 0.45) + vec3(0., 0.07, 0.);
+                                let width = radial * (0.055 + 0.05 * (1.0 - q));
+                                b.tri(a, mid - width, tip, snow);
+                                b.tri(a, tip, mid + width, snow);
+                                b.tri(a, mid + width, mid + vec3(0., 0.07, 0.), snow);
+                                b.tri(mid + width, tip, mid + vec3(0., 0.07, 0.), snow);
                             }
                         }
                     }
@@ -313,7 +350,11 @@ impl Forest {
         draw_rectangle(0., 0., screen_width(), screen_height(), WHITE);
         gl_use_default_material();
         let camera = Camera3D {
-            position: vec3(0., 4.1, 14.),
+            position: vec3(
+                0.18 * (t * 0.022).sin(),
+                3.8 + 0.06 * (t * 0.018).sin(),
+                14.,
+            ),
             target: vec3(0., 3.7, -24.),
             up: vec3(0., 1., 0.),
             fovy: 52.,
@@ -343,8 +384,8 @@ impl Forest {
             draw_circle(
                 x,
                 y,
-                0.5 + depth,
-                Color::new(0.75, 0.87, 1., 0.12 + depth * 0.25),
+                (0.5 + depth) * screen_height() / 1080.,
+                Color::new(0.75, 0.87, 1., 0.20 + depth * 0.35),
             );
         }
     }

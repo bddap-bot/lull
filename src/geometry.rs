@@ -19,8 +19,8 @@ impl StaticGeometry {
         let gl = unsafe { get_internal_gl() };
         let ctx = gl.quad_context;
         let shader = ctx.new_shader(miniquad::ShaderSource::Glsl {
-            vertex: "#version 100\nattribute vec3 position;attribute vec4 color;uniform mat4 mvp;varying lowp vec4 tint;void main(){gl_Position=mvp*vec4(position,1.0);tint=color;}",
-            fragment: "#version 100\nprecision mediump float;varying lowp vec4 tint;void main(){gl_FragColor=tint;}",
+            vertex: "#version 100\nattribute vec3 position;attribute vec4 color;uniform mat4 mvp;varying lowp vec4 tint;varying vec3 world;void main(){gl_Position=mvp*vec4(position,1.0);tint=color;world=position;}",
+            fragment: "#version 100\nprecision highp float;varying lowp vec4 tint;varying vec3 world;void main(){float grain=fract(sin(dot(floor(world.xz*130.0),vec2(127.1,311.7)))*43758.5453);float snow=smoothstep(0.22,0.45,tint.r);vec3 col=tint.rgb*(1.0+snow*(grain-0.5)*0.07);col+=vec3(0.13,0.16,0.18)*step(0.997,grain)*snow;gl_FragColor=vec4(col,tint.a);}",
         }, ShaderMeta { images:vec![], uniforms:UniformBlockLayout {uniforms:vec![UniformDesc::new("mvp",UniformType::Mat4)]} }).unwrap();
         let pipeline = ctx.new_pipeline(
             &[BufferLayout::default()],
