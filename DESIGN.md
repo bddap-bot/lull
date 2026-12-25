@@ -23,8 +23,11 @@ at startup, never fetched. Output has a conservative gain and an explicit mute.
 Manual mode pins a catalog entry. Shuffle mode hashes `floor(UTC seconds / 3600)`
 with fixed 64-bit operations. Selection is recomputed every frame, so a resumed
 browser catches up immediately. Clock synchronization is the operating system's
-responsibility. There is one catalog entry in the first release. Future pieces
-need lifecycle dispatch, crossfades, and distinct audio as they are registered.
+responsibility. The catalog contains the forest and Dice. Manual selection uses keys or the
+on-screen buttons. A selection change stops the previous sound before starting
+the selected piece's sound; mute persists through hourly changes. Visual and audio
+crossfades remain future work. Dice owns its simulation, shader, and synthesis
+under `src/pieces/dice/`.
 
 ## Screensaver integration
 

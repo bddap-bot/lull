@@ -1,0 +1,57 @@
+use std::f64::consts::TAU;
+
+pub fn soundscape() -> Vec<u8> {
+    let rate = 24000u32;
+    let seconds = 96;
+    let count = rate as usize * seconds;
+    let mut wav = Vec::with_capacity(44 + count * 4);
+    wav.extend(b"RIFF");
+    wav.extend((36 + count as u32 * 4).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    wav.extend(rate.to_le_bytes());
+    wav.extend((rate * 4).to_le_bytes());
+    wav.extend([4, 0, 16, 0]);
+    wav.extend(b"data");
+    wav.extend((count as u32 * 4).to_le_bytes());
+    for i in 0..count {
+        let phase = i as f64 / count as f64;
+        let mut stereo = [0.; 2];
+        for (voice, cycles) in [10560., 15840., 21139., 26400., 31651.].iter().enumerate() {
+            let k = voice as f64;
+            let breath = (0.5 + 0.5 * (TAU * (phase * (3. + k) + k * 0.17)).sin()).powi(3);
+            let fundamental =
+                (TAU * (cycles * phase) + 0.32 * (TAU * (phase * 2. + k * 0.2)).sin()).sin();
+            let glass = (TAU * ((cycles * 2. + 17.) * phase)).sin() * 0.14;
+            let sample = (fundamental + glass) * (0.0025 + breath * 0.010);
+            let pan = 0.35 * (TAU * (phase + k * 0.2)).sin();
+            stereo[0] += sample * (0.7 - pan);
+            stereo[1] += sample * (0.7 + pan);
+        }
+        for sample in stereo {
+            wav.extend(((sample * i16::MAX as f64) as i16).to_le_bytes());
+        }
+    }
+    wav
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn sound_is_quiet_stereo_and_periodic_at_the_seam() {
+        let wav = soundscape();
+        let samples: Vec<i16> = wav[44..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|v| i16::from_le_bytes([v[0], v[1]]))
+            .collect();
+        let peak = samples.iter().map(|x| x.unsigned_abs()).max().unwrap();
+        assert!(peak > 100 && peak < 3000);
+        for channel in 0..2 {
+            let seam =
+                (samples[channel] as i32 - samples[samples.len() - 2 + channel] as i32).abs();
+            assert!(seam < 180, "seam step {seam}");
+        }
+    }
+}

@@ -11,6 +11,7 @@ use macroquad::{
 extern "C" {
     fn epoch_seconds() -> f64;
     fn screensaver_page() -> i32;
+    fn initial_piece() -> i32;
 }
 fn epoch() -> u64 {
     #[cfg(target_arch = "wasm32")]
@@ -38,7 +39,7 @@ fn screensaver() -> bool {
 fn conf() -> macroquad::conf::Conf {
     macroquad::conf::Conf {
         miniquad_conf: Conf {
-            window_title: "lull · Moonlit forest".into(),
+            window_title: "lull".into(),
             window_width: 1920,
             window_height: 1080,
             high_dpi: cfg!(target_arch = "wasm32") && screensaver(),
@@ -75,11 +76,26 @@ async fn main() {
         }
     }
     let forest = pieces::forest::Forest::new();
-    let wav = forest.soundscape();
-    let sound = load_sound_from_bytes(&wav).await.ok();
+    let mut dice = pieces::dice::Dice::new();
+    let sounds = [
+        load_sound_from_bytes(&forest.soundscape()).await.ok(),
+        load_sound_from_bytes(&lull::dice_audio::soundscape())
+            .await
+            .ok(),
+    ];
+    #[cfg(target_arch = "wasm32")]
+    let initial = unsafe { initial_piece() };
+    #[cfg(not(target_arch = "wasm32"))]
+    let initial = if args.iter().any(|x| x == "--dice") {
+        1
+    } else {
+        -1
+    };
+    let mut manual = initial.max(0) as usize;
+    let mut active = None;
     let mut playing = false;
     let mut started = false;
-    let mut shuffle = true;
+    let mut shuffle = initial < 0;
     let mut full = screensaver;
     #[cfg(target_os = "linux")]
     let mut metrics = args
@@ -112,25 +128,24 @@ async fn main() {
         if is_key_pressed(KeyCode::Escape) && native {
             break;
         }
-        let interaction =
-            is_mouse_button_pressed(MouseButton::Left) || is_key_pressed(KeyCode::Space);
+        let touch = touches()
+            .into_iter()
+            .find(|t| t.phase == TouchPhase::Started);
+        let pointer = if let Some(touch) = touch {
+            Some(touch.position)
+        } else if is_mouse_button_pressed(MouseButton::Left) {
+            Some(Vec2::from(mouse_position()))
+        } else {
+            None
+        };
+        let interaction = pointer.is_some() || is_key_pressed(KeyCode::Space);
         let auto = (native || screensaver) && !args.iter().any(|x| x == "--mute");
-        if (!started && auto) || (!playing && interaction) || is_key_pressed(KeyCode::M) {
+        if is_key_pressed(KeyCode::M) {
             started = true;
-            if let Some(ref sound) = sound {
-                if playing {
-                    stop_sound(sound);
-                } else {
-                    play_sound(
-                        sound,
-                        PlaySoundParams {
-                            looped: true,
-                            volume: 0.45,
-                        },
-                    );
-                }
-                playing = !playing;
-            }
+            playing = !playing;
+        } else if (!started && auto) || (!playing && interaction) {
+            started = true;
+            playing = true;
         }
         if is_key_pressed(KeyCode::H) {
             clean = !clean;
@@ -138,8 +153,12 @@ async fn main() {
         if is_key_pressed(KeyCode::S) {
             shuffle = true;
         }
-        if is_key_pressed(KeyCode::Key1) {
-            shuffle = false;
+        for (i, key) in [KeyCode::Key1, KeyCode::Key2].iter().enumerate() {
+            let clicked = !clean && pointer.is_some_and(|p| picker_rect(i).contains(p));
+            if is_key_pressed(*key) || clicked {
+                shuffle = false;
+                manual = i;
+            }
         }
         if is_key_pressed(KeyCode::F) {
             full = !full;
@@ -148,33 +167,78 @@ async fn main() {
         let selected = if shuffle {
             lull::hourly_piece(epoch(), lull::PIECES.len()).unwrap()
         } else {
-            0
+            manual
         };
+        let requested = playing.then_some(selected);
+        if active != requested {
+            if let Some(i) = active {
+                if let Some(sound) = &sounds[i] {
+                    stop_sound(sound);
+                }
+            }
+            if let Some(i) = requested {
+                if let Some(sound) = &sounds[i] {
+                    play_sound(
+                        sound,
+                        PlaySoundParams {
+                            looped: true,
+                            volume: 0.45,
+                        },
+                    );
+                }
+            }
+            active = requested;
+        }
         match lull::PIECES[selected] {
             lull::Piece::Forest => forest.draw(t + offset),
+            lull::Piece::Dice => dice.draw(get_frame_time()),
         }
         if !clean {
             draw_text("lull", 35., 48., 30., Color::new(0.85, 0.91, 0.95, 0.85));
             draw_text(
-                "MOONLIT FOREST",
+                if selected == 0 {
+                    "MOONLIT FOREST"
+                } else {
+                    "DICE · INNER LIGHT"
+                },
                 36.,
                 73.,
                 16.,
                 Color::new(0.65, 0.76, 0.84, 0.8),
             );
+            for (i, label) in ["1  Forest", "2  Dice"].iter().enumerate() {
+                let r = picker_rect(i);
+                draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.06, 0.10, 0.15, 0.9));
+                if selected == i {
+                    draw_rectangle(
+                        r.x,
+                        r.y + r.h - 2.,
+                        r.w,
+                        2.,
+                        Color::new(0.65, 0.76, 0.84, 0.85),
+                    );
+                }
+                draw_text(
+                    label,
+                    r.x + 14.,
+                    r.y + 28.,
+                    20.,
+                    Color::new(0.8, 0.86, 0.92, 0.95),
+                );
+            }
             let mode = if shuffle {
                 "UTC hourly shuffle"
             } else {
                 "Selected piece"
             };
-            let audio = if sound.is_none() {
+            let audio = if sounds[selected].is_none() {
                 "Audio unavailable"
             } else if playing {
                 "Sound on · M mute"
             } else {
                 "Click / Space for sound · M toggle"
             };
-            let footer = "1 Forest   S Shuffle   F Fullscreen   H Hide";
+            let footer = "S Shuffle   F Fullscreen   H Hide";
             let status = format!("{mode}   {audio}");
             let font_size = (screen_width() / 34.0).clamp(10.0, 18.0);
             draw_rectangle(
@@ -205,4 +269,8 @@ async fn main() {
         }
         next_frame().await;
     }
+}
+
+fn picker_rect(index: usize) -> Rect {
+    Rect::new(28. + index as f32 * 132., 92., 124., 44.)
 }

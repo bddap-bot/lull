@@ -8,17 +8,21 @@ The first is **Moonlit forest**: snow-laden conifers on rolling ground, a windin
 stream, slow snowfall, a pale auroral veil, and an occasional distant elk. Water
 and wind are synthesized locally. There are no downloaded art or audio assets.
 
+The second is **[Dice · Inner light](src/pieces/dice/README.md)**: five slowly
+tumbling Platonic solids, carved edge frames, mirrored interiors and a quiet
+glass-like synthesized soundscape.
+
 ## Visit and controls
 
 The gallery is at <https://bddap-bot.github.io/lull/>.
 
 Click or press Space to start sound in a browser. Volume is deliberately modest.
 Press **M** to toggle sound, **F** for fullscreen, **H** to hide the overlay,
-**1** to select the forest, or **S** for hourly shuffle. Native **Escape** exits.
+**1** to select the forest, **2** for Dice, or **S** for hourly shuffle.
+The Forest and Dice buttons also work with a mouse or touch. Native **Escape** exits.
 
 Shuffle uses a fixed integer hash of the UTC hour. Clients with the same catalog
-and correct clocks select the same piece at each hour boundary. With one piece,
-the forest remains selected. A new catalog may change the sequence.
+and correct clocks select the same piece at each hour boundary. Both places participate. A new catalog may change the sequence.
 
 ## Build
 

@@ -1,11 +1,17 @@
 #[path = "pieces/forest_audio.rs"]
 pub mod forest_audio;
 
-#[derive(Clone, Copy)]
+#[path = "pieces/dice/audio.rs"]
+pub mod dice_audio;
+#[path = "pieces/dice/physics.rs"]
+pub mod dice_physics;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Piece {
     Forest,
+    Dice,
 }
-pub const PIECES: &[Piece] = &[Piece::Forest];
+pub const PIECES: &[Piece] = &[Piece::Forest, Piece::Dice];
 
 pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {
     if count == 0 {
