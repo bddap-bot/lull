@@ -79,17 +79,20 @@ Steam shows any folder holding an `index.html` under its
 and dismisses it on input.
 
 ```sh
-sh scripts/build-web.sh --screensaver
+sh scripts/build-web.sh
 mkdir -p ~/.steam/root/config/uioverrides/screensavers/lull
 cp dist/* ~/.steam/root/config/uioverrides/screensavers/lull/
 ```
 
-Choose it under Settings → Customization → Screensaver. The
-build draws at the display's full resolution, up to 30 frames a second, and hides the
+Choose it under Settings → Customization → Screensaver. Served by Steam, the page
+draws at the display's full resolution, up to 30 frames a second, and hides the
 overlay. Its sound starts wherever the browser lets a page play without a click.
 Steam does not: allow it over Steam's DevTools port with a `Runtime.evaluate` that sets
 `userGesture` and dispatches a `touchstart` event on the document.
-`screensaver.nix` packages the build.
+
+The live gallery is the same build. To follow it, fetch
+<https://bddap-bot.github.io/lull/SHA256SUMS> and, when it changes, the files it
+lists. `commit` among them names the source revision.
 
 ## Add a place
 

@@ -26,6 +26,18 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --locked --release
       - run: sh scripts/build-web.sh
+      - name: Refuse a build that does not run, as a web page or in Steam
+        run: |
+          python3 -m http.server --directory dist 8000 &
+          sleep 2
+          steam=uioverride-lull.steamscreensavers.host
+          for host in localhost $steam; do
+            for piece in forest dice; do
+              node scripts/measure-web.mjs --url "http://$host:8000/?piece=$piece" --size 320x180 --seconds 10 google-chrome -- \
+                --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader \
+                --host-resolver-rules="MAP $steam 127.0.0.1"
+            done
+          done
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
