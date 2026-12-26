@@ -16,12 +16,12 @@ highlights advect through procedural eddies.
 Conifers are grown bough by bough. At startup `forest/atlas.rs` paints needle sprays,
 hanging twigs, snow and bark into one texture. `forest/conifer.rs` bends cards of it
 along each bough: a drooping spray on top, curtains hanging beneath, tufts facing
-outward along it, and a pillow of snow on the loaded ones. Every tree draws its form,
-taper, pitch, lean and fuller side from its seed; the shortest are bushy saplings and
-the weather-damaged have gaps. Moonlight reaching each bough through the crowns is
-worked out once and stored in the vertices. Foliage alpha becomes multisample
-coverage, so nothing needs sorting, and sprays gain coverage with distance to stay
-dense as the texture shrinks.
+outward along it, and rounded mounds of snow, lit by their own shape, along it and its
+side twigs. Every tree draws its form, taper, pitch, lean and fuller side from its
+seed; the shortest are bushy saplings and the weather-damaged have gaps. Moonlight
+reaching each bough through the crowns is worked out once and stored in the vertices.
+Foliage alpha becomes multisample coverage, so nothing needs sorting, and sprays gain
+coverage with distance to stay dense as the texture shrinks.
 
 The audio loop combines filtered seeded noise for wind and water with decaying
 bubble oscillators. A two-second overlap smooths the loop seam. It is synthesized

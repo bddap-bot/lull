@@ -16,7 +16,7 @@ pub enum Tile {
     Curtain(usize),
     /// A bough end-on, twigs falling to both sides.
     Fan(usize),
-    /// Lumpy snow along the length.
+    /// Grainy snow, ragged along both long edges.
     Pillow(usize),
     Bark,
     /// One sparse twig.
@@ -55,6 +55,11 @@ const GUTTER: usize = 28;
 
 /// Where the stem of a curtain and a fan sits, as a fraction of the tile from its top.
 pub const STEM: f32 = 0.16;
+
+/// How far a spray's side twigs reach along its stem, relative to the longest.
+pub fn spray_profile(s: f32) -> f32 {
+    (0.45 + 1.7 * s).min(1.) * (1.08 - s).max(0.12).powf(0.7)
+}
 
 struct Canvas {
     texels: Vec<u8>,
@@ -117,10 +122,10 @@ impl Canvas {
 
     /// A twig that sags along its length, needles on every side.
     fn twig(&mut self, tile: Tile, from: Vec2, angle: f32, length: f32, sag: f32, light: f32) {
-        let steps = (length / 2.5).ceil().max(2.) as usize;
+        let steps = (length / 1.6).ceil().max(2.) as usize;
         let mut p = from;
         let mut heading = angle;
-        let needle = 8. + 5. * (length / 120.).min(1.);
+        let needle = 7. + 4. * (length / 120.).min(1.);
         for i in 0..steps {
             let s = i as f32 / steps as f32;
             let direction = Vec2::from_angle(heading);
@@ -134,11 +139,11 @@ impl Canvas {
                 [bright * 0.5, 0., 0.],
             );
             for side in [-1., 1.] {
-                let spread = side * self.random.range(0.35, 1.);
+                let spread = side * self.random.range(0.15, 0.95);
                 let size = needle * self.random.range(0.7, 1.15) * (1. - 0.35 * s);
                 let shade = (bright * self.random.range(0.55, 1.35)).min(1.);
                 let tip = p + Vec2::from_angle(heading + spread) * size;
-                self.stroke(tile, p, tip, (1.35, 0.5), [shade, 0., 0.]);
+                self.stroke(tile, p, tip, (1.15, 0.45), [shade, 0., 0.]);
             }
             heading += sag * (PI / 2. - heading).clamp(-1., 1.) / steps as f32;
             p = next;
@@ -153,8 +158,8 @@ impl Canvas {
             let bend = angle + sag * (PI / 2. - angle).clamp(-1., 1.) * s * 0.5;
             let at = from + Vec2::from_angle(bend) * length * s;
             let side = if i % 2 == 0 { -1. } else { 1. };
-            let turn = side * self.random.range(0.55, 0.95);
-            let size = length * (1. - s * 0.8) * self.random.range(0.28, 0.46);
+            let turn = side * self.random.range(0.3, 1.15);
+            let size = length * (1. - s * 0.8) * self.random.range(0.2, 0.5);
             self.twig(tile, at, bend + turn, size, sag, light * (0.5 + 0.4 * s));
         }
         self.twig(tile, from, angle, length, sag, light);
@@ -216,7 +221,10 @@ impl Canvas {
                 } else {
                     0.5 + 1.7 * rise + 0.6 * across
                 };
-                let light = (light + self.random.range(-0.09, 0.09)).clamp(0.04, 1.);
+                let p = vec2(x as f32, y as f32);
+                let grain = noise(p / 13.) * 0.5 + noise(p / 5.) * 0.5 - 0.5;
+                let light = light + grain * 0.8 + self.random.range(-0.08, 0.08);
+                let light = light.clamp(0.04, 1.);
                 self.over(tx + x, ty + y, [0.2, 1., light], cover);
             }
         }
@@ -253,7 +261,7 @@ impl Canvas {
         for k in 0..50 {
             let s = k as f32 / 50.;
             let side = if k % 2 == 0 { -1. } else { 1. };
-            let profile = (0.45 + 1.7 * s).min(1.) * (1.08 - s).max(0.12).powf(0.7);
+            let profile = spray_profile(s);
             // Uneven sides, so that no bough tapers along a straight line.
             let ragged = 0.78 + 0.3 * (s * 21. + side * 1.7 + i as f32).sin();
             let length = 205. * profile * ragged * self.random.range(0.62, 1.08);
@@ -261,7 +269,7 @@ impl Canvas {
             let from = vec2(8. + s * 930., middle);
             let light = self.random.range(0.55, 0.95);
             self.branchlet(tile, from, angle, length, 0., light);
-            if !bare(s) && self.random.range(0., 1.) < 0.55 {
+            if !bare(s) && self.random.range(0., 1.) < 0.3 {
                 let size = self.random.range(15., 27.) * (1.15 - 0.5 * s);
                 self.dusting(&mut blobs, from, Vec2::from_angle(angle) * length, size);
             }
@@ -320,8 +328,12 @@ impl Canvas {
             self.branchlet(tile, from, angle, length.min(310.), sag, light);
         }
         let mut blobs = vec![];
+        let slide = self.random.range(0., 6.);
         for k in 0..26 {
             let side = k as f32 / 12.5 - 1. + self.random.range(-0.05, 0.05);
+            if (side * 5. + slide).sin() + 0.4 * (side * 13. + slide).cos() < -0.35 {
+                continue;
+            }
             let radius = self.random.range(13., 36.) * (1.15 - 0.6 * side.abs());
             blobs.push(Blob {
                 at: from + vec2(side * 135., 52. * side * side - radius * 0.3),
@@ -333,19 +345,30 @@ impl Canvas {
 
     fn pillow(&mut self, i: usize) {
         let mut blobs = vec![];
-        for k in 0..90 {
-            let s = (k as f32 + 0.5) / 90.;
-            let gap = (s * 17. + i as f32 * 1.9).sin() + 0.6 * (s * 39. + 1.).cos();
-            if gap < -0.55 {
-                continue;
+        for k in 0..58 {
+            for row in 0..5 {
+                let ragged = if row == 0 || row == 4 { 8. } else { 4. };
+                blobs.push(Blob {
+                    at: vec2(
+                        24. + k as f32 * 16.5,
+                        58. + row as f32 * 35. + self.random.range(-ragged, ragged),
+                    ),
+                    radius: self.random.range(32., 42.),
+                });
             }
-            let swell = (s * PI).sin().powf(0.45);
-            blobs.push(Blob {
-                at: vec2(40. + s * 925., 128. + self.random.range(-46., 46.) * swell),
-                radius: self.random.range(34., 66.) * (0.45 + 0.55 * swell),
-            });
         }
         self.snow(Tile::Pillow(i), &blobs, true);
+        for _ in 0..90 {
+            let low = self.random.range(0., 1.) < 0.5;
+            let out = self.random.range(0.5, 1.) * if low { 1. } else { -1. };
+            let from = vec2(
+                self.random.range(20., 990.),
+                128. + out * self.random.range(70., 95.),
+            );
+            let tip = from + vec2(self.random.range(6., 22.), out * 20.);
+            let shade = self.random.range(0.3, 0.9);
+            self.stroke(Tile::Pillow(i), from, tip, (2.6, 0.9), [shade, 0., 0.]);
+        }
     }
 
     fn bark(&mut self) {

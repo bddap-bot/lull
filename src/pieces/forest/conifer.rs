@@ -30,7 +30,8 @@ struct Detail {
     spray: (usize, usize),
     curtain: usize,
     fan: (usize, usize),
-    pillow: (usize, usize),
+    /// Mounds of snow along the stem and out on its side twigs.
+    clumps: (usize, usize),
     trunk: (usize, usize),
     /// Curtains, by their offset from the stem in half widths.
     hanging: &'static [f32],
@@ -45,14 +46,14 @@ struct Detail {
 }
 
 const NEAR: Detail = Detail {
-    steps: 5,
-    spray: (7, 4),
+    steps: 7,
+    spray: (9, 4),
     curtain: 2,
     fan: (4, 2),
-    pillow: (7, 4),
+    clumps: (4, 5),
     trunk: (9, 12),
     hanging: &[0., -0.52, 0.52],
-    ends: &[0.2, 0.4, 0.62, 0.82, 0.97],
+    ends: &[0.2, 0.4, 0.62, 0.8],
     feathers: true,
     stubs: 7,
     boughs: [150, 170, 96, 75],
@@ -62,26 +63,26 @@ const MIDDLE: Detail = Detail {
     spray: (4, 2),
     curtain: 1,
     fan: (2, 1),
-    pillow: (4, 2),
+    clumps: (2, 2),
     trunk: (5, 7),
     hanging: &[-0.34, 0.3],
     ends: &[0.3, 0.58, 0.86],
     feathers: true,
     stubs: 0,
-    boughs: [122, 146, 88, 61],
+    boughs: [130, 176, 92, 61],
 };
 const FAR: Detail = Detail {
     steps: 2,
     spray: (2, 2),
     curtain: 1,
     fan: (2, 1),
-    pillow: (2, 2),
+    clumps: (1, 0),
     trunk: (3, 5),
     hanging: &[0.],
     ends: &[0.4, 0.78],
     feathers: false,
     stubs: 0,
-    boughs: [64, 76, 48, 32],
+    boughs: [84, 112, 60, 36],
 };
 
 /// Even angles that never line up.
@@ -119,8 +120,8 @@ impl Tree {
             (Form::Sapling, (0.25, 0.32), (0.03, 0.11))
         } else if pick < 0.62 {
             (Form::Spruce, (0.17, 0.225), (0.03, 0.11))
-        } else if pick < 0.88 {
-            (Form::Fir, (0.11, 0.16), (0.03, 0.10))
+        } else if pick < 0.84 {
+            (Form::Fir, (0.1, 0.21), (0.03, 0.10))
         } else {
             (Form::Worn, (0.14, 0.19), (0.14, 0.27))
         };
@@ -133,8 +134,8 @@ impl Tree {
             form,
             radius: height * slender,
             skirt,
-            taper: random.range(0.65, 1.3),
-            pitch: random.range(-0.3, 0.16),
+            taper: random.range(0.55, 1.6),
+            pitch: random.range(-0.34, 0.18),
         }
     }
 
@@ -210,16 +211,20 @@ struct Stem {
     rise: f32,
     drop: f32,
     sweep: f32,
+    /// Phase of the bough's small bends.
+    waver: f32,
 }
 impl Stem {
     fn at(&self, s: f32) -> Vec3 {
         let flick = ((s - 0.88) / 0.12).max(0.);
         self.root
             + self.outward * (self.length * s * self.rise.cos())
-            + self.side * (self.sweep * self.length * s * s)
+            + self.side * (self.length * (self.sweep * s * s + 0.025 * (s * 9. + self.waver).sin()))
             + Vec3::Y
                 * self.length
-                * (self.rise.sin() * s - self.drop * s.powf(2.1) + 0.02 * flick * flick)
+                * (self.rise.sin() * s - self.drop * s.powf(2.1)
+                    + 0.02 * flick * flick
+                    + 0.022 * s * (s * 11. + self.waver).sin())
     }
 }
 
@@ -255,13 +260,9 @@ impl Grower<'_> {
             for column in 0..=card.columns {
                 let v = column as f32 / card.columns as f32;
                 let (mut p, needle, snow) = point(u, v);
-                if !matches!(card.tile, Tile::Bark) {
+                if !matches!(card.tile, Tile::Bark | Tile::Pillow(_)) {
                     // Low boughs come to rest on the snow instead of cutting into it.
-                    let clearance = match card.tile {
-                        Tile::Pillow(_) => 0.11,
-                        _ => 0.03 + 0.06 * v,
-                    };
-                    p.y = p.y.max(super::ground(p.x, p.z) + clearance);
+                    p.y = p.y.max(super::ground(p.x, p.z) + 0.03 + 0.06 * v);
                 }
                 chunk.vertices.extend([
                     p.x,
@@ -302,8 +303,8 @@ impl Grower<'_> {
         // Snow on the ground lights the lowest boughs from beneath.
         let bounce = 0.2 * (-(p.y - tree.foot.y).max(0.) / 1.8).exp();
         Light {
-            needle: open * (0.6 + 0.9 * moon) + bounce,
-            snow: open * (0.36 + moon),
+            needle: open * (0.78 + 0.95 * moon) + bounce,
+            snow: open * (0.72 + moon),
         }
     }
 
@@ -323,16 +324,25 @@ impl Grower<'_> {
             )
         };
         let length = stem.length;
+        // Neighbouring boughs differ in tone, so that a crown reads as layers.
+        let tone = random.range(0.72, 1.2);
         // A few boughs carry a sheen of frost toward their tips.
-        let frost = if random.range(0., 1.) < 0.2 { 0.28 } else { 0. };
+        let frost = if random.range(0., 1.) < 0.2 { 0.18 } else { 0. };
         let lit = |s: f32| {
             let (needle, snow) = lit(s);
-            (needle * (1. + frost * s), snow)
+            (needle * tone * (0.75 + (0.45 + frost) * s), snow)
         };
         let flip = random.range(0., 1.) < 0.5;
         let half = length * random.range(0.27, 0.36) + 0.06;
         let arch = random.range(0.3, 0.55);
         let twist = random.range(-0.14, 0.14);
+        let surface = |s: f32, across: f32| {
+            let ripple = 0.2 * (s * 8. + twist * 40. + across.signum()).sin();
+            stem.at(s)
+                + stem.side * (across * half)
+                + Vec3::Y
+                    * (half * (twist * across - arch * across * across + ripple * across.abs()))
+        };
         self.card(
             Card {
                 tile: Tile::Spray(random.index(2)),
@@ -342,14 +352,10 @@ impl Grower<'_> {
             |u, v| {
                 let v = if flip { 1. - v } else { v };
                 let across = v * 2. - 1.;
-                let ripple = 0.2 * (u * 8. + twist * 40. + across.signum()).sin();
+                let toward = 1. + 0.4 * across * stem.side.dot(MOON);
+
                 let (needle, snow) = lit(u);
-                let p = stem.at(u)
-                    + stem.side * (across * half)
-                    + Vec3::Y
-                        * (half
-                            * (twist * across - arch * across * across + ripple * across.abs()));
-                (p, needle, snow * load.min(1.))
+                (surface(u, across), needle * toward, snow * load.min(1.))
             },
         );
 
@@ -379,7 +385,7 @@ impl Grower<'_> {
                             * (half * offset * (1.6 * u).min(1.)
                                 + fall * below * (lean + 0.16 * (u * 7. + phase).sin()))
                         - Vec3::Y * (fall * below + arch * half * offset * offset);
-                    (p, needle * (0.9 - 0.2 * v), snow * load.min(1.))
+                    (p, needle * (1.2 - 0.8 * v), snow * load.min(1.))
                 },
             );
         }
@@ -388,6 +394,8 @@ impl Grower<'_> {
             let center = stem.at(s);
             let tilt = random.range(-0.45, 0.45);
             let curl = random.range(0., 0.7);
+            let mirror = if random.range(0., 1.) < 0.5 { -1. } else { 1. };
+            let skew = random.range(-0.35, 0.35);
             let (needle, snow) = lit(s);
             self.card(
                 Card {
@@ -399,40 +407,92 @@ impl Grower<'_> {
                     let across = u * 2. - 1.;
                     let below = v - atlas::STEM;
                     let p = center
-                        + (stem.side + stem.outward * tilt) * (across * size)
+                        + (stem.side + stem.outward * tilt) * (mirror * across * size)
                         + stem.outward
                             * (size
                                 * (0.75 * below
                                     - (0.5 + curl) * below * below
                                     - 0.3 * across * across))
-                        - Vec3::Y * (size * 1.5 * below);
+                        - Vec3::Y * (size * (1.5 * below + skew * across));
                     (p, needle, snow * load.min(1.))
                 },
             );
         }
-        if load > 0.55 {
-            let width = length * random.range(0.05, 0.085) * load;
-            let tall = width * random.range(0.8, 1.2);
-            let (from, to) = (random.range(0.12, 0.3), random.range(0.7, 0.95));
-            let reversed = random.range(0., 1.) < 0.5;
+
+        let (along, aside) = detail.clumps;
+        let mut random = Random::new(random.index(1 << 30) as u32);
+        let count = ((along + aside) as f32 * load.min(1.)).round() as usize;
+        for i in 0..count {
+            let (from, to, size) = if i < along {
+                let start = random.range(0.06, 0.6);
+                let wander = random.range(-0.08, 0.08);
+                let end = (start + random.range(0.26, 0.5)).min(0.98);
+                ((start, wander), (end, -wander), random.range(0.055, 0.085))
+            } else {
+                let start = random.range(0.1, 0.68);
+                let toward = if i % 2 == 0 { -1. } else { 1. };
+                let end = start + random.range(0.1, 0.2);
+                // Snow lies only where the painted twigs reach.
+                let outer = toward * atlas::spray_profile(end) * random.range(0.32, 0.5);
+                let inner = outer * random.range(0.1, 0.4);
+                ((start, inner), (end, outer), random.range(0.032, 0.055))
+            };
+            let width = (length * size * (1.2 - 0.5 * to.0) * (0.6 + 0.4 * load)).min(0.1);
+            let tall = if i < along { 1.1 } else { 0.75 };
+            let phase = random.range(0., TAU);
+            let path = |u: f32| {
+                let s = from.0 + (to.0 - from.0) * u;
+                let mut p = surface(s, from.1 + (to.1 - from.1) * u);
+                p.y = p.y.max(super::ground(p.x, p.z) + 0.05);
+                p
+            };
+            let heading = (path(1.) - path(0.)).normalize();
+            // Snow slides off steep twigs.
+            if heading.y.abs() > if i < along { 0.62 } else { 0.45 } {
+                continue;
+            }
+            let sideways = heading.cross(Vec3::Y).normalize();
+            // Seen end-on, a mound foreshortens into a blade; the snow painted across the
+            // twigs carries those boughs.
+            if heading.dot((path(0.5) - EYE).normalize()).abs() > 0.6 {
+                continue;
+            }
+            // On a 1080-line screen.
+            let pixels = 460. * width / (path(0.5) - EYE).length();
+            let (rows, columns) = match pixels {
+                ..0.7 => continue,
+                ..2.5 => (4, 2),
+                _ => (8, 6),
+            };
+            let shape = |u: f32, v: f32| {
+                let around = PI * v;
+                let lumps = 1.
+                    + 0.24 * (u * 5. + phase).sin()
+                    + 0.12 * (u * 11. + v * 7. + phase * 2.).sin()
+                    + 0.09 * (v * 11. + u * 5. + phase).cos();
+                let swell = width * (u * (1. - u) * 4.).max(0.).sqrt() * lumps;
+                path(u)
+                    + sideways * (around.cos() * swell)
+                    + Vec3::Y * ((around.sin() * tall - 0.12) * swell)
+            };
+            let (needle, snow) = lit(0.5 * (from.0 + to.0));
             self.card(
                 Card {
                     tile: Tile::Pillow(random.index(2)),
-                    rows: detail.pillow.0,
-                    columns: detail.pillow.1,
+                    rows,
+                    columns,
                 },
                 |u, v| {
-                    let along = if reversed { 1. - u } else { u };
-                    let s = from + (to - from) * along;
-                    let across = v * 2. - 1.;
-                    let (needle, snow) = lit(s);
-                    let wave = 1. + 0.22 * (along * 11. + from * 40.).sin();
-                    let width = width * (along * PI).sin().max(0.02).sqrt();
-                    let p = stem.at(s)
-                        + stem.side * (across * width * wave)
-                        + Vec3::Y * (tall * wave * (0.95 - 1.3 * across * across));
-                    let toward = (stem.side * across + Vec3::Y).normalize().dot(MOON);
-                    (p, needle, snow * (0.72 + 0.5 * toward))
+                    let e = 0.03;
+                    // The ends taper to a point, which has no slope of its own.
+                    let inner = u.clamp(0.08, 0.92);
+                    let run = shape(inner + e, v) - shape(inner - e, v);
+                    let over = shape(inner, v + e) - shape(inner, v - e);
+                    let normal = run.cross(over).normalize_or_zero();
+                    let up = normal.y.max(0.);
+                    let sky = 0.2 + 0.95 * up * up;
+                    let moon = 0.7 * normal.dot(MOON).max(0.);
+                    (shape(u, v), needle, snow * (sky + moon))
                 },
             );
         }
@@ -452,8 +512,8 @@ impl Grower<'_> {
                 let flare = 1. + 0.8 * (-u * 22.).exp();
                 let angle = v * TAU + (turn % 0.7);
                 let out = vec3(angle.cos(), 0., angle.sin());
-                let p =
-                    axis(u) - Vec3::Y * (0.35 * (1. - u)) + out * (girth * flare * (1. - u * 0.93));
+                let p = axis(u) - Vec3::Y * ((0.05 + 0.06 * tree.height) * (1. - u))
+                    + out * (girth * flare * (1. - u * 0.93));
                 let moon = 0.35 + 0.65 * out.dot(MOON).max(0.);
                 let hidden = 1. - 0.6 * ((u - tree.skirt * 0.6) / 0.08).clamp(0., 1.);
                 (
@@ -461,6 +521,30 @@ impl Grower<'_> {
                     (0.25 + 0.9 * moon * open.needle) * hidden,
                     open.snow * moon * hidden,
                 )
+            },
+        );
+    }
+
+    /// Snow banked against the foot of a trunk.
+    fn bank(&mut self, tree: &Tree) {
+        let girth = 0.05 + tree.height * 0.0125;
+        let snow = self.light(tree, tree.foot + Vec3::Y * 0.2).snow;
+        self.card(
+            Card {
+                tile: Tile::Pillow(0),
+                rows: 14,
+                columns: 4,
+            },
+            |u, v| {
+                // The tile fades at both ends, so they overlap.
+                let angle = u * TAU * 1.06;
+                let out = vec3(angle.cos(), 0., angle.sin());
+                let windward = 0.5 - 0.5 * out.dot(WIND);
+                let rim = girth * (1.2 + (3. + 1.5 * windward) * v);
+                let mut p = tree.foot + out * rim;
+                let rise = girth * (0.9 + 1.4 * windward) * (1. - v) * (1. - v);
+                p.y = super::ground(p.x, p.z) + rise - 0.14 * v * v;
+                (p, 0.4, snow * (0.9 + 0.5 * out.dot(MOON) * (1. - v)))
             },
         );
     }
@@ -514,6 +598,9 @@ impl Grower<'_> {
                 )
         };
         self.trunk(tree, &axis, detail);
+        if detail.feathers {
+            self.bank(tree);
+        }
         let count = detail.boughs[tree.form as usize];
         let fuller = random.range(0., TAU);
         let holes: Vec<(f32, f32, f32)> = (0..if tree.form == Form::Worn { 5 } else { 0 })
@@ -535,21 +622,22 @@ impl Grower<'_> {
                 continue;
             }
             let lopsided = 1. + 0.13 * (angle - fuller).cos();
-            let length = tree.radius * tree.reach(t) * lopsided * random.range(0.62, 1.28);
+            let uneven = random.range(0.55, 1.3) * (1. + 0.2 * (t * 13. + angle + fuller).sin());
+            let length = tree.radius * tree.reach(t) * lopsided * uneven.min(1.22);
             let outward = vec3(angle.cos(), 0., angle.sin());
             let leeward = outward.dot(WIND);
             let load = random.range(0.25, 1.15) * (0.92 - 0.22 * leeward) * (1.1 - 0.25 * t);
             let (rise, drop) = match tree.form {
                 Form::Fir => (
-                    between(&[(0., -0.18), (0.4, 0.0), (0.8, 0.3), (1., 0.75)], t),
-                    between(&[(0., 0.4), (1., 0.18)], t),
+                    between(&[(0., -0.05), (0.4, 0.12), (0.8, 0.36), (1., 0.75)], t),
+                    between(&[(0., 0.62), (1., 0.24)], t),
                 ),
                 _ => (
                     between(
-                        &[(0., -0.12), (0.2, 0.0), (0.5, 0.18), (0.8, 0.44), (1., 0.8)],
+                        &[(0., 0.18), (0.2, 0.27), (0.5, 0.44), (0.8, 0.62), (1., 0.8)],
                         t,
                     ),
-                    between(&[(0., 0.42), (0.5, 0.33), (0.8, 0.2), (1., 0.06)], t),
+                    between(&[(0., 0.8), (0.5, 0.68), (0.8, 0.4), (1., 0.1)], t),
                 ),
             };
             let mut stem = Stem {
@@ -559,8 +647,13 @@ impl Grower<'_> {
                 length: length.max(0.16),
                 rise: rise + tree.pitch * (1. - 0.6 * t) + random.range(-0.16, 0.16),
                 drop: drop + 0.13 * load + 0.07 * (angle * 2. + phase).sin(),
-                sweep: random.range(-0.16, 0.16),
+                sweep: random.range(-0.2, 0.2),
+                waver: random.range(0., TAU),
             };
+            let tip = stem.at(1.);
+            let buried = super::ground(tip.x, tip.z) + 0.12 - tip.y;
+            // A bough that would meet the ground leaves the trunk higher and still arches.
+            stem.rise += (buried / stem.length).clamp(0., 0.7);
             let tip = stem.at(1.);
             let buried = super::ground(tip.x, tip.z) + 0.12 - tip.y;
             stem.drop -= (buried / stem.length).max(0.);
