@@ -2,14 +2,71 @@ use std::f32::consts::TAU;
 
 pub const RATE: u32 = 22050;
 const SECONDS: usize = 48;
+/// Seconds after which the sound comes round.
+pub const LOOP: f32 = SECONDS as f32;
 const LEVEL: f32 = 4.4;
+/// Seconds by which a gust reaches the left ear before the right, coming from that side.
+const LEAD: f32 = 0.5;
+
+/// One of the slow waves that add up to gusts.
+#[derive(Clone, Copy)]
+pub struct Beat {
+    /// In a loop.
+    pub turns: u32,
+    pub strength: f32,
+    pub phase: f32,
+}
+const fn beat(turns: u32, strength: f32, phase: f32) -> Beat {
+    Beat {
+        turns,
+        strength,
+        phase,
+    }
+}
+/// Together they leave long lulls.
+pub const BEATS: [Beat; 4] = [
+    beat(1, 0.15, 3.6),
+    beat(2, 0.13, 1.1),
+    beat(3, 0.12, 5.2),
+    beat(5, 0.06, 0.4),
+];
+/// The wind between gusts and lulls.
+pub const CALM: f32 = 0.48;
+
+/// How hard the wind blows, from still to one.
+pub fn gust(seconds: f32) -> f32 {
+    let wave = |beat: Beat| {
+        let turned = (seconds / LOOP * beat.turns as f32).fract();
+        beat.strength * (TAU * turned + beat.phase).cos()
+    };
+    CALM + BEATS.into_iter().map(wave).sum::<f32>()
+}
+
+/// Wind in the boughs: noise that a gust both raises and brightens.
+#[derive(Clone, Copy, Default)]
+struct Boughs {
+    low: f32,
+    band: f32,
+    hiss: f32,
+}
+impl Boughs {
+    fn blow(&mut self, noise: f32, wind: f32) -> f32 {
+        let pitch = 210. + 440. * wind;
+        let step = 2. * (std::f32::consts::PI * pitch / RATE as f32).sin();
+        self.low += step * self.band;
+        self.band += step * (noise - self.low - 1.1 * self.band);
+        self.hiss += 0.5 * (noise - self.hiss);
+        let needles = noise - self.hiss;
+        wind.powf(0.95) * (self.band + 0.03 * wind * needles)
+    }
+}
 
 pub fn forest_samples() -> Vec<[f32; 2]> {
     let n = RATE as usize * SECONDS;
     let overlap = RATE as usize * 2;
     let mut result = Vec::with_capacity(n + overlap);
     let mut state = 0x7123abcdu32;
-    let mut low = [0.0f32; 2];
+    let mut boughs = [Boughs::default(); 2];
     let mut water = [0.0f32; 2];
     for i in 0..n + overlap {
         let t = i as f32 / RATE as f32;
@@ -19,9 +76,8 @@ pub fn forest_samples() -> Vec<[f32; 2]> {
             state ^= state >> 17;
             state ^= state << 5;
             let noise = (state as f64 / u32::MAX as f64 * 2.0 - 1.0) as f32;
-            low[ch] += 0.007 * (noise - low[ch]);
+            let wind = boughs[ch].blow(noise, gust(t + LEAD * (0.5 - ch as f32)));
             water[ch] += 0.18 * (noise - water[ch]);
-            let gust = 0.65 + 0.24 * (TAU * t / 16.0 + ch as f32 * 0.3).sin();
             let flow = 0.75 + 0.12 * (TAU * t / 6.0).sin();
             let mut drops = 0.0;
             for k in 0..5 {
@@ -31,7 +87,7 @@ pub fn forest_samples() -> Vec<[f32; 2]> {
                     * (-age * 18.0).exp()
                     * 0.012;
             }
-            frame[ch] = LEVEL * (low[ch] * gust * 0.65 + water[ch] * flow * 0.13 + drops);
+            frame[ch] = LEVEL * (wind * 0.16 + water[ch] * flow * 0.10 + drops);
         }
         result.push(frame);
     }
@@ -73,6 +129,23 @@ pub fn forest_wav() -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_gust_is_heard_as_it_blows() {
+        let sound = forest_samples();
+        let loudness = |second: usize| {
+            let part = &sound[second * RATE as usize..][..2 * RATE as usize];
+            (part.iter().flatten().map(|x| x * x).sum::<f32>() / (part.len() * 2) as f32).sqrt()
+        };
+        let middle = |second: usize| gust(second as f32 + 1.);
+        let mut seconds: Vec<usize> = (0..SECONDS - 1).collect();
+        seconds.sort_by(|a, b| middle(*a).total_cmp(&middle(*b)));
+        let mean = |part: &[usize]| {
+            part.iter().map(|second| loudness(*second)).sum::<f32>() / part.len() as f32
+        };
+        let (lull, blow) = (mean(&seconds[..8]), mean(&seconds[SECONDS - 9..]));
+        assert!(blow > 1.5 * lull, "{lull} {blow}");
+    }
+
     #[test]
     fn stereo_loop_has_bounded_levels_and_seam() {
         let s = forest_samples();

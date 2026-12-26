@@ -12,6 +12,18 @@ extern "C" {
     fn epoch_seconds() -> f64;
     fn screensaver_page() -> i32;
     fn initial_piece() -> i32;
+    fn sound_seconds() -> f64;
+}
+/// The clock that sound plays by, which a browser holds until a gesture.
+fn sound_clock() -> f64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        unsafe { sound_seconds() }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        get_time()
+    }
 }
 fn epoch() -> u64 {
     #[cfg(target_arch = "wasm32")]
@@ -75,7 +87,7 @@ async fn main() {
             );
         }
     }
-    let forest = pieces::forest::Forest::new();
+    let mut forest = pieces::forest::Forest::new();
     let mut dice = pieces::dice::Dice::new();
     let sounds = [
         load_sound_from_bytes(&forest.soundscape()).await.ok(),
@@ -94,7 +106,8 @@ async fn main() {
         -1
     };
     let mut manual = initial.max(0) as usize;
-    let mut active = None;
+    // The piece heard, and when on the sound's clock it began.
+    let mut active: Option<(usize, f64)> = None;
     let mut playing = false;
     let mut started = false;
     let mut shuffle = initial < 0;
@@ -172,8 +185,8 @@ async fn main() {
             manual
         };
         let requested = playing.then_some(selected);
-        if active != requested {
-            if let Some(i) = active {
+        if active.map(|(i, _)| i) != requested {
+            if let Some((i, _)) = active {
                 if let Some(sound) = &sounds[i] {
                     stop_sound(sound);
                 }
@@ -189,10 +202,12 @@ async fn main() {
                     );
                 }
             }
-            active = requested;
+            active = requested.map(|i| (i, sound_clock()));
         }
         match lull::PIECES[selected] {
-            lull::Piece::Forest => forest.draw(t + offset),
+            lull::Piece::Forest => {
+                forest.draw(t + offset, active.map(|(_, began)| sound_clock() - began))
+            }
             lull::Piece::Dice => dice.draw(get_frame_time()),
         }
         if !clean {

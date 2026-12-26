@@ -1,9 +1,9 @@
 //! The lie of the snow: wind forms, drifts, boulders and the fine relief that lights them.
 use super::{
-    conifer::Tree,
+    conifer::{Tree, FURTHEST},
     field, glsl, ground, noise, smoothstep,
     stream::{bed, course, drowned, edge, offshore, place, widening, WATER},
-    Random, EYE, MOON, WIND,
+    wind, Random, EYE, MOON, WIND,
 };
 use crate::geometry::{sheet, Blend, Chunk, Drawing, Look, Painting, StaticGeometry, Texture};
 use macroquad::prelude::*;
@@ -839,19 +839,31 @@ fn paint_slopes() -> Vec<u8> {
     texels
 }
 
-/// What the shaders of the ground and the water share.
+/// What the shaders of the forest share.
 pub fn constants() -> String {
     format!(
         "#version 100\nprecision highp float;\n\
          const mat4 FROM_MOON=mat4({});\nconst vec3 MOON=vec3({});\n\
          const vec2 WIND=vec2({});\nconst float TILE={TILE:?};\nconst float WATER={WATER:?};\n\
+         const float FURTHEST={FURTHEST:?};\n\
          const vec3 HAZE=vec3(0.078,0.125,0.19);\n\
          float haze(float z){{return 1.0-exp(-pow(abs(z-12.0)/64.0,2.0));}}\n\
+         // The clock starts over every hour, so whatever moves turns a whole number of times in one.\n\
+         float turns(float rate,float clock){{return floor(rate*3600.0+0.5)/3600.0*clock;}}\n\
          float hash(vec2 p){{return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}}\n",
         glsl(&from_moon().to_cols_array()),
         glsl(&MOON.to_array()),
         glsl(&[WIND.x, WIND.z]),
     )
+}
+
+/// The sources of what the wind moves and moonlight falls on, through the crowns.
+pub fn shaders(own: &str, vertex: &str, fragment: &str) -> [String; 2] {
+    let constants = constants() + own;
+    [
+        constants.clone() + &wind::shader() + vertex,
+        constants + include_str!("shade.glsl") + fragment,
+    ]
 }
 
 pub fn upload(terrain: &Terrain, rocks: &[Stone], shadow: &Drawing) -> StaticGeometry {
@@ -871,11 +883,11 @@ pub fn upload(terrain: &Terrain, rocks: &[Stone], shadow: &Drawing) -> StaticGeo
     {
         plaster(terrain, tree, &mut chunks);
     }
-    let constants = constants();
+    let [vertex, fragment] = shaders("", include_str!("snow.vert"), include_str!("snow.frag"));
     StaticGeometry::upload(
         &Look {
-            vertex: &(constants.clone() + include_str!("snow.vert")),
-            fragment: &(constants + include_str!("snow.frag")),
+            vertex: &vertex,
+            fragment: &fragment,
             attributes: &[
                 VertexAttribute::new("position", VertexFormat::Float3),
                 VertexAttribute::new("normal", VertexFormat::Float3),

@@ -399,6 +399,7 @@ fn mirrored() -> View {
         eye,
         time: 0.,
         moon: Vec3::ZERO,
+        wind: 0.,
     }
 }
 
@@ -412,16 +413,17 @@ pub fn upload(
     shadow: &Drawing,
     mirror: &Drawing,
 ) -> StaticGeometry {
-    let constants = format!(
-        "{}const mat4 MIRROR=mat4({});\nconst float HALF_VIEW={:?};\n",
-        super::snow::constants(),
+    let own = format!(
+        "const mat4 MIRROR=mat4({});\nconst float HALF_VIEW={:?};\n",
         glsl(&mirrored().matrix.to_cols_array()),
         (VIEW / 2.).tan(),
     );
+    let [vertex, fragment] =
+        super::snow::shaders(&own, include_str!("water.vert"), include_str!("water.frag"));
     StaticGeometry::upload(
         &Look {
-            vertex: &(constants.clone() + include_str!("water.vert")),
-            fragment: &(constants + include_str!("water.frag")),
+            vertex: &vertex,
+            fragment: &fragment,
             attributes: &[
                 VertexAttribute::new("position", VertexFormat::Float3),
                 VertexAttribute::new("current", VertexFormat::Float4),

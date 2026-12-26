@@ -7,12 +7,12 @@ varying vec3 world;
 varying vec3 up;
 varying vec4 kind;
 varying vec4 path;
-varying vec2 moonward;
+varying vec4 moonward;
 void main(){
  gl_Position=mvp*vec4(position,1.0);
  world=position;
  up=normal;
  kind=cover;
  path=trail;
- moonward=(FROM_MOON*vec4(position,1.0)).xy*0.5+0.5;
+ moonward=moonlit(position);
 }

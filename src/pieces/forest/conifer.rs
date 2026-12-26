@@ -1,7 +1,7 @@
 //! Conifers grown bough by bough from bent cards that sample the painted atlas.
 use super::{
     atlas::{self, Tile},
-    Random, EYE, MOON, VIEW, WIND,
+    smoothstep, wind, Random, EYE, MOON, VIEW, WIND,
 };
 use crate::geometry::{Blend, Chunk, Drawing, Look, Painting, StaticGeometry, Texture};
 use macroquad::prelude::*;
@@ -81,6 +81,9 @@ const FAR: Detail = Detail {
     stubs: 0,
     boughs: [84, 112, 60, 36],
 };
+
+/// Metres the top of the tallest crown gives to a full wind.
+pub const FURTHEST: f32 = 0.5;
 
 /// Even angles that never line up.
 const GOLDEN_ANGLE: f32 = TAU * 0.381_966;
@@ -188,6 +191,17 @@ impl Tree {
         outline.powf(self.taper).max(0.15 - 0.05 * t)
     }
 
+    /// Metres its axis gives to a full wind, bending more the higher up.
+    fn give(&self, y: f32) -> f32 {
+        let up = (y / self.height).clamp(0., 1.);
+        (0.036 * self.height).min(FURTHEST) * up * up
+    }
+
+    /// Swings an hour. A slender trunk's own rate falls as its height, and snow slows it.
+    fn swings(&self) -> f32 {
+        (0.05 + 2.4 / self.height).min(0.6) * 3600.
+    }
+
     /// Metres of foliage between a point and the moon.
     fn depth_toward_moon(&self, p: Vec3) -> f32 {
         let level = vec2(MOON.x, MOON.z);
@@ -250,6 +264,37 @@ struct Grower<'a> {
     trees: &'a [Tree],
     chunks: Vec<Chunk>,
     gain: f32,
+    sway: Sway,
+}
+
+/// What the cards being laid move with.
+struct Sway {
+    tree: Tree,
+    /// Swings an hour, and a share of one that sets it apart from others.
+    crown: f32,
+    bough: Option<Bough>,
+}
+
+struct Bough {
+    root: Vec3,
+    length: f32,
+    swings: f32,
+}
+
+impl Sway {
+    fn at(&self, p: Vec3) -> [f32; 4] {
+        let crown = self.tree.give(p.y - self.tree.foot.y);
+        let (reach, swings) = self.bough.as_ref().map_or((0., 0.), |bough| {
+            let out = (p.distance(bough.root) / bough.length).min(1.2);
+            // What lies on the snow stays there.
+            let clear = smoothstep(0.03, 0.6, p.y - super::ground(p.x, p.z));
+            (
+                0.16 * bough.length.min(2.4) * out * out * clear,
+                bough.swings,
+            )
+        });
+        [crown, self.crown, reach, swings]
+    }
 }
 
 /// A grid of vertices across a tile: rows run along `u`, columns along `v`.
@@ -261,7 +306,7 @@ struct Card {
 
 impl Grower<'_> {
     fn card(&mut self, card: Card, point: impl Fn(f32, f32) -> (Vec3, f32, f32)) {
-        const FLOATS: usize = 8;
+        const FLOATS: usize = 12;
         let count = (card.rows + 1) * (card.columns + 1);
         if self
             .chunks
@@ -292,6 +337,7 @@ impl Grower<'_> {
                     snow,
                     self.gain,
                 ]);
+                chunk.vertices.extend(self.sway.at(p));
             }
         }
         let wide = card.columns as u16 + 1;
@@ -580,6 +626,12 @@ impl Grower<'_> {
             0.012
         };
         let phase = random.range(0., TAU);
+        let mut apart = Random::new(tree.seed * 31 + 9);
+        self.sway = Sway {
+            tree: *tree,
+            crown: apart.swings(tree.swings()),
+            bough: None,
+        };
         let (foot, height) = (tree.foot, tree.height);
         let axis = move |t: f32| {
             let bend = height * crook * t;
@@ -648,6 +700,12 @@ impl Grower<'_> {
             let tip = stem.at(1.);
             let buried = super::ground(tip.x, tip.z) + 0.12 - tip.y;
             stem.drop -= (buried / stem.length).max(0.);
+            let slow = (0.52 / stem.length.max(0.4).sqrt()).min(0.8) * 3600.;
+            self.sway.bough = Some(Bough {
+                root: stem.root,
+                length: stem.length,
+                swings: apart.swings(slow),
+            });
             self.bough(tree, &stem, load, detail, &mut random);
             if detail.feathers && random.range(0., 1.) < 0.6 {
                 let s = random.range(0.72, 0.95);
@@ -661,6 +719,7 @@ impl Grower<'_> {
                 self.feather(stem.at(s), heading, size, (light.needle, light.snow), pick);
             }
         }
+        self.sway.bough = None;
         let tip = self.light(tree, axis(1.));
         for k in 0..2 {
             let heading = (Vec3::Y + lean * 3.).normalize();
@@ -701,6 +760,13 @@ impl Grower<'_> {
     }
 }
 
+impl Random {
+    /// About so many swings an hour, and in the fraction where in one it starts.
+    fn swings(&mut self, about: f32) -> f32 {
+        (about * self.range(0.7, 1.3)).floor() + self.range(0., 0.99)
+    }
+}
+
 /// How soon fine sprays thin out, in crown radii per metre of distance.
 const THINNING: f32 = 0.055;
 
@@ -721,17 +787,24 @@ pub fn upload(trees: &[Tree], from_moon: Mat4) -> Stand {
         trees,
         chunks: vec![],
         gain: 1.,
+        sway: Sway {
+            tree: trees[0],
+            crown: 0.,
+            bough: None,
+        },
     };
     for tree in order {
         grower.grow(tree);
     }
+    let constants = super::snow::constants();
     let look = Look {
-        vertex: include_str!("needles.vert"),
-        fragment: include_str!("needles.frag"),
+        vertex: &(constants.clone() + &wind::shader() + include_str!("needles.vert")),
+        fragment: &(constants.clone() + include_str!("needles.frag")),
         attributes: &[
             VertexAttribute::new("position", VertexFormat::Float3),
             VertexAttribute::new("texcoord", VertexFormat::Float2),
             VertexAttribute::new("light", VertexFormat::Float3),
+            VertexAttribute::new("sway", VertexFormat::Float4),
         ],
         textures: &[(
             "Atlas",
@@ -744,6 +817,11 @@ pub fn upload(trees: &[Tree], from_moon: Mat4) -> Stand {
         blend: Blend::Coverage,
     };
     let trees = StaticGeometry::upload(&look, grower.chunks);
-    let shadow = trees.shadow(&look, include_str!("shadow.frag"), from_moon, 2048);
+    let shadow = trees.shadow(
+        &look,
+        &(constants + include_str!("shadow.frag")),
+        from_moon,
+        2048,
+    );
     Stand { trees, shadow }
 }

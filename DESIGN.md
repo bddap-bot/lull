@@ -9,8 +9,29 @@ Macroquad supplies OpenGL/WebGL, native audio, and Web Audio from one codebase.
 The forest has rolling snowbanks, distance haze, animated water, stars, snowfall and a
 subtle auroral veil. The elk crosses for 24 seconds in a
 nine-minute cycle, first appearing after 90 seconds. It is a distant silhouette, not a
-detailed animal model. A very slow, bounded camera drift preserves the composition
-without navigation.
+detailed animal model.
+
+The eye wanders by up to half a metre along three slow swings and never turns, so near trees
+slide past far ones while the moon keeps its place.
+
+`forest_audio.rs` sums a few slow beats into gusts and lulls, and everything the wind
+moves follows them. Noise in the sound grows and brightens with a gust; `forest/wind.rs`
+gives the shaders the same beats, read from the sound's own clock, and hurries or holds
+back until they agree when sound starts late. A gust crosses the forest at 4 m/s, so
+trees upwind bow before those downwind. A trunk bends with the square of its height and
+the square of the wind and swings at a rate of its own, slower the taller it is; each
+bough adds its own slower or quicker nod, least where it rests on the snow. The green of
+the shadow map holds how far whatever casts a shadow sways, which lets the shadows of
+crowns shift on the snow while those of trunks stay at their feet.
+
+`forest/air.rs` hangs snow and haze in the air. Flakes are small cards in three nested
+spaces of 7, 20 and 54 m that repeat around the eye, so near ones pass large and soft
+and far ones are specks hidden by the trees in front of them. Mist stands in upright
+sheets that follow the ground, thickest over low ground. Both are lit through the shadow
+map and carried by the wind as it blows at the eye. High, thin cloud crosses the moon and
+veils its halo, and the stream throws wandering light onto the snow that overhangs it.
+The shaders' clock starts over every hour, so whatever they repeat turns a whole number
+of times in one.
 
 `forest/snow.rs` shapes the ground in rows across the view, denser near the camera and
 along the stream. The wind that leans the trees also piles wind forms, scours a hollow
@@ -54,7 +75,7 @@ reaching each bough through the crowns is worked out once and stored in the vert
 Foliage alpha becomes multisample coverage, so nothing needs sorting, and sprays gain
 coverage with distance to stay dense as the texture shrinks.
 
-The audio loop combines filtered seeded noise for wind and water with decaying
+The audio loop combines filtered seeded noise for wind, louder and brighter in a gust, and for water with decaying
 bubble oscillators. A two-second overlap smooths the loop seam. It is synthesized
 at startup, never fetched. Output has a conservative gain and an explicit mute.
 
@@ -91,5 +112,5 @@ This repository does not install a background service.
 A release should record native and browser captures, frame timing, memory use,
 audio peak/RMS and a listening review. A successful workstation run does not
 establish ordinary-laptop performance. Realistic botanical structure is an art
-goal. Current limits include motionless boughs, and water that does not lift at a rock. The procedural geometry remains an approximation rather
+goal. Current limits include reflections of trees that do not sway, and water that does not lift at a rock. The procedural geometry remains an approximation rather
 than scanned photorealism.

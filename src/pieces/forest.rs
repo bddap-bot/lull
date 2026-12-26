@@ -3,10 +3,12 @@ use conifer::{Stand, Tree};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
 
+mod air;
 mod atlas;
 mod conifer;
 mod snow;
 mod stream;
+mod wind;
 
 /// Toward the moon. The sky shows it lower than this, or it would hang above the view.
 const MOON: Vec3 = Vec3::new(0.299, 0.717, -0.629);
@@ -23,7 +25,11 @@ pub struct Forest {
     water: StaticGeometry,
     /// Sampled by the water for as long as it is drawn.
     _mirror: Drawing,
+    mist: StaticGeometry,
+    /// Beyond the mist, and before it.
+    snowfall: [StaticGeometry; 2],
     sky: Material,
+    wind: wind::Wind,
 }
 
 fn hash(n: u32) -> f32 {
@@ -99,6 +105,16 @@ fn ground(x: f32, z: f32) -> f32 {
 fn moon(aspect: f32) -> Vec3 {
     let height = (VIEW / 2.).tan();
     vec3(0.32 * height * aspect, 0.54 * height, -1.).normalize()
+}
+
+/// How far the eye has wandered, along three slow swings that seldom meet.
+fn drift(seconds: f64) -> Vec3 {
+    let swing = |period: f64, phase: f64| (seconds / period * std::f64::consts::TAU + phase).sin();
+    vec3(
+        0.42 * swing(97., 0.) as f32,
+        0.07 * swing(71., 1.) as f32,
+        0.30 * swing(131., 2.) as f32,
+    )
 }
 
 fn trees() -> Vec<Tree> {
@@ -215,6 +231,8 @@ impl Forest {
         let ground = snow::upload(&terrain, &rocks, &conifers.shadow);
         let mirror = stream::mirror(&[&conifers.trees, &ground]);
         let water = stream::upload(&terrain, &rocks, &conifers.shadow, &mirror);
+        let mist = air::mist(&conifers.shadow);
+        let snowfall = air::snowfall(&conifers.shadow);
         let sky = load_material(
             ShaderSource::Glsl {
                 vertex: include_str!("../../web/screen.vert"),
@@ -234,11 +252,15 @@ impl Forest {
             conifers,
             water,
             _mirror: mirror,
+            mist,
+            snowfall,
             sky,
+            wind: Default::default(),
         }
     }
 
-    pub fn draw(&self, seconds: f64) {
+    /// `heard` is how much of the soundscape has played, if it is.
+    pub fn draw(&mut self, seconds: f64, heard: Option<f64>) {
         let t = seconds as f32;
         clear_background(Color::new(0.04, 0.07, 0.12, 1.));
         self.sky.set_uniform("Time", t);
@@ -249,9 +271,11 @@ impl Forest {
         gl_use_material(&self.sky);
         draw_rectangle(0., 0., screen_width(), screen_height(), WHITE);
         gl_use_default_material();
+        let eye = EYE + drift(seconds);
         let camera = Camera3D {
-            position: EYE + vec3(0.18 * (t * 0.022).sin(), 0.06 * (t * 0.018).sin(), 0.),
-            target: vec3(0., 3.7, -24.),
+            position: eye,
+            // Never turned, so that the moon keeps its place over the farthest trees.
+            target: eye + vec3(0., -0.1, -38.),
             up: vec3(0., 1., 0.),
             fovy: VIEW,
             z_near: 0.1,
@@ -263,6 +287,7 @@ impl Forest {
             matrix: macroquad::camera::Camera::matrix(&camera),
             eye: camera.position,
             time: (seconds % 3600.) as f32,
+            wind: self.wind.blow(seconds, heard),
             moon: moon(screen_width() / screen_height()),
         };
         self.conifers.trees.draw(&view);
@@ -272,22 +297,11 @@ impl Forest {
         if let Some(progress) = lull::elk_progress(t) {
             self.elk(progress, t);
         }
+        let [beyond, near] = &self.snowfall;
+        beyond.draw(&view);
+        self.mist.draw(&view);
+        near.draw(&view);
         set_default_camera();
-        for i in 0..150u32 {
-            let depth = 0.3 + hash(i * 5 + 1) * 0.7;
-            let x = (hash(i * 5 + 2) * screen_width()
-                + t * (5. + depth * 11.)
-                + (t * 0.22 + i as f32).sin() * 16.)
-                .rem_euclid(screen_width());
-            let y = (hash(i * 5 + 3) * screen_height() + t * (10. + depth * 17.))
-                .rem_euclid(screen_height());
-            draw_circle(
-                x,
-                y,
-                (0.5 + depth) * screen_height() / 1080.,
-                Color::new(0.75, 0.87, 1., 0.20 + depth * 0.35),
-            );
-        }
     }
     fn elk(&self, p: f32, t: f32) {
         let x = -7. + 14. * p;

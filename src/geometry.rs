@@ -72,6 +72,8 @@ pub struct View {
     pub time: f32,
     /// Toward the moon as the sky shows it.
     pub moon: Vec3,
+    /// Seconds into the loop of the wind's gusts.
+    pub wind: f32,
 }
 impl View {
     /// For what needs nothing but its matrix.
@@ -81,13 +83,14 @@ impl View {
             eye: Vec3::ZERO,
             time: 0.,
             moon: Vec3::ZERO,
+            wind: 0.,
         }
     }
     fn uniforms(&self) -> [f32; 24] {
         let mut all = [0.; 24];
         all[..16].copy_from_slice(&self.matrix.to_cols_array());
         all[16..20].copy_from_slice(&self.eye.extend(self.time).to_array());
-        all[20..].copy_from_slice(&self.moon.extend(0.).to_array());
+        all[20..].copy_from_slice(&self.moon.extend(self.wind).to_array());
         all
     }
 }

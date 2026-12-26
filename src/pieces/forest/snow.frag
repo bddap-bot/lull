@@ -1,5 +1,4 @@
 uniform sampler2D Relief;
-uniform sampler2D Shadow;
 uniform vec4 Eye;
 varying vec3 world;
 varying vec3 up;
@@ -8,7 +7,6 @@ varying vec3 up;
 varying vec4 kind;
 // Along and beside the hare's trail, and the way it leads.
 varying vec4 path;
-varying vec2 moonward;
 // Slope and depth of one paw print, its size given as the inverse of its half length and width.
 vec3 paw(vec2 at,vec2 size){
  vec2 q=at*size;
@@ -54,8 +52,9 @@ void main(){
   trodden=min(prints.z,1.0);
  }
 
- float gap=texture2D(Shadow,moonward,0.5).r;
- float soft=texture2D(Shadow,moonward,3.0).r;
+ vec2 shadow=shaded();
+ float gap=texture2D(Shadow,shadow,0.5).r;
+ float soft=texture2D(Shadow,shadow,3.0).r;
  float moon=mix(gap,soft,0.45)*kind.z;
  // Skylight is so even that shade would lose its relief.
  dent*=1.0+2.2*(1.0-moon);
@@ -91,6 +90,14 @@ void main(){
  float tilt=0.5+0.5*sin(hash(cell+7.0)*60.0+dot(toEye.xz,vec2(190.0,240.0)));
  float glint=step(0.994,pick)*pow(tilt,14.0)*max(0.0,1.0-dot(spot,spot)*4.5);
  snow+=vec3(0.42,0.46,0.48)*glint*moon*step(0.6,face.y)*(1.0-smoothstep(6.0,26.0,far));
+
+ // The stream throws wandering light up onto the snow that overhangs it.
+ vec2 lap=vec2(world.x+world.z,world.y*2.2)*1.8/TILE;
+ float thrown=(1.0-smoothstep(0.05,0.55,world.y-WATER))*(1.0-smoothstep(0.15,0.8,face.y))*(1.0-smoothstep(16.0,30.0,far));
+ if(thrown>0.0){
+  float web=texture2D(Relief,lap+vec2(turns(0.05,Eye.w),turns(0.02,Eye.w)),1.0).x-texture2D(Relief,lap.yx+vec2(turns(-0.03,Eye.w),turns(0.045,Eye.w)),1.0).z;
+  snow+=vec3(0.10,0.16,0.21)*thrown*smoothstep(0.02,0.30,abs(web));
+ }
 
  float bedded=smoothstep(0.1,0.9,kind.w-1.0);
  float grit=(rough.z+rough.w)*(1.0-0.85*bedded);

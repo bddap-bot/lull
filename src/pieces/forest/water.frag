@@ -1,5 +1,4 @@
 uniform sampler2D Ripples;
-uniform sampler2D Shadow;
 uniform sampler2D Mirror;
 uniform vec4 Eye;
 uniform vec4 MoonSeen;
@@ -7,10 +6,8 @@ varying vec3 world;
 varying vec4 run;
 varying vec4 heading;
 varying vec3 wake;
-varying vec2 moonward;
 float bell(float x){return exp(-x*x);}
-// The clock starts over every hour, so whatever moves turns a whole number of times in one.
-float turns(float rate){return floor(rate*3600.0+0.5)/3600.0*Eye.w;}
+float turns(float rate){return turns(rate,Eye.w);}
 float swing(float rate,float phase){return sin(6.2831853*turns(rate)+phase);}
 // The ripple texture carried along by the water, at metres a second across and down the current.
 vec4 carried(vec2 p,vec2 speed,vec2 size,float sharp){
@@ -43,7 +40,7 @@ void main(){
  toEye/=far;
  vec2 at=run.xy;
  float distant=smoothstep(9.0,26.0,far);
- float moonlit=texture2D(Shadow,moonward,0.5).r*heading.z;
+ float moonlit=texture2D(Shadow,shaded(),0.5).r*heading.z;
  float light=0.40+0.60*moonlit;
  vec3 tint=mix(vec3(0.27,0.38,0.49),vec3(1.0),moonlit);
 
@@ -95,7 +92,7 @@ void main(){
  crest=mix(crest,0.40+1.5*(middle.y+broad.y-1.0)+2.2*(slick-0.5),distant);
  float flash=clamp((crest-1.27+path)/0.62,0.0,1.0);
  flash=flash*(0.55+0.85*flash)*(0.55+0.85*fine.b)*(0.4+0.6*open);
- flash*=1.0-0.25*distant;
+ flash*=0.8-0.2*distant;
  vec3 mirrored=(skylight(bounced)+vec3(0.22,0.31,0.40)*exp(-off*4.0))*open+shore.rgb;
  float bend=1.0-max(dot(n,toEye),0.0);
  float fresnel=0.07+0.93*bend*bend*bend*bend;

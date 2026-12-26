@@ -1,5 +1,3 @@
-#version 100
-precision highp float;
 uniform sampler2D Atlas;
 varying vec2 uv;
 varying vec4 lit;
@@ -14,7 +12,7 @@ void main(){
  needle=mix(needle,vec3(0.032,0.048,0.064)+vec3(0.10,0.125,0.145)*n,bark);
  vec3 snow=mix(vec3(0.105,0.16,0.225),vec3(0.60,0.70,0.79),min(kind.b/max(kind.g,0.25),1.0)*min(lit.y,1.2));
  vec3 col=mix(needle,snow,smoothstep(0.1,0.95,kind.g));
- col=mix(col,vec3(0.078,0.125,0.19),lit.w);
+ col=mix(col,HAZE,lit.w);
  float cover=clamp((t.a*lit.z-0.40)*1.5+0.5,0.0,1.0);
  // Keeps the outlines of the foliage where multisampling is unavailable.
  if(cover<0.15)discard;

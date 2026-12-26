@@ -10,12 +10,12 @@ varying vec3 world;
 varying vec4 run;
 varying vec4 heading;
 varying vec3 wake;
-varying vec2 moonward;
+varying vec4 moonward;
 void main(){
  gl_Position=mvp*vec4(position,1.0);
  world=position;
  run=current;
  heading=way;
  wake=rock;
- moonward=(FROM_MOON*vec4(position,1.0)).xy*0.5+0.5;
+ moonward=moonlit(position);
 }
