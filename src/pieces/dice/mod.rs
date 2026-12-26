@@ -1,9 +1,10 @@
-use lull::dice_physics::Dance;
+use lull::dice_physics::{geometry::FaceChamber, Dance};
 use macroquad::prelude::*;
 
 pub struct Dice {
     material: Material,
     planes: Vec<Vec<Vec4>>,
+    chambers: Vec<FaceChamber>,
     dance: Dance,
     time: f64,
 }
@@ -22,6 +23,9 @@ impl Dice {
                     UniformDesc::new("Rotation", UniformType::Mat4),
                     UniformDesc::new("Planes", UniformType::Float4).array(20),
                     UniformDesc::new("FaceCount", UniformType::Int1),
+                    UniformDesc::new("FaceAxes", UniformType::Float4).array(20),
+                    UniformDesc::new("ChamberMirrors", UniformType::Float4),
+                    UniformDesc::new("EdgeScale", UniformType::Float1),
                     UniformDesc::new("Time", UniformType::Float1),
                     UniformDesc::new("Tint", UniformType::Float3),
                     UniformDesc::new("WorldHeight", UniformType::Float1),
@@ -43,7 +47,9 @@ impl Dice {
                     .collect()
             })
             .collect();
+        let chambers = dance.solids.iter().map(FaceChamber::new).collect();
         Self {
+            chambers,
             material,
             planes,
             dance,
@@ -84,6 +90,23 @@ impl Dice {
             let mut padded = [Vec4::ZERO; 20];
             padded[..self.planes[i].len()].copy_from_slice(&self.planes[i]);
             self.material.set_uniform_array("Planes", &padded);
+            let chamber = &self.chambers[i];
+            for (out, axis) in padded.iter_mut().zip(&chamber.axes) {
+                *out = axis.as_vec3().extend((chamber.apothem * b.radius) as f32);
+            }
+            self.material.set_uniform_array("FaceAxes", &padded);
+            let [first, second] = chamber.mirrors;
+            self.material.set_uniform(
+                "ChamberMirrors",
+                vec4(
+                    first.x as f32,
+                    first.y as f32,
+                    second.x as f32,
+                    second.y as f32,
+                ),
+            );
+            self.material
+                .set_uniform("EdgeScale", chamber.edge_scale as f32);
             self.material.set_uniform(
                 "Tint",
                 [
