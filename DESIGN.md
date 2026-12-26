@@ -6,19 +6,31 @@ constructs its static geometry once, uploads immutable GPU buffers, and draws
 time-dependent details each frame.
 Macroquad supplies OpenGL/WebGL, native audio, and Web Audio from one codebase.
 
-The forest uses triangulated rolling snowbanks, with distance haze, animated water,
-stars, snowfall and a subtle auroral veil. The elk crosses for 24 seconds in a
+The forest has rolling snowbanks, distance haze, animated water, stars, snowfall and a
+subtle auroral veil. The elk crosses for 24 seconds in a
 nine-minute cycle, first appearing after 90 seconds. It is a distant silhouette, not a
 detailed animal model. A very slow, bounded camera drift preserves the composition
-without navigation. Snow lighting includes baked directional tree shadows; water
-highlights advect through procedural eddies.
+without navigation. Water highlights advect through procedural eddies.
+
+`forest/snow.rs` shapes the ground in rows across the view, denser near the camera and
+along the stream. The wind that leans the trees also piles wind forms, scours a hollow at
+each trunk and boulder, and leaves a drift in its lee. Finer relief is one tiling texture
+of slopes painted at startup: ripples and grain in two channels, pits from snow and
+needles shed by the boughs in the other two. The shader lays it on at two sizes turned
+against each other, fades ripples and brings up pits beneath the crowns, takes the relief
+of steep faces from the side, and lights the result from the moon and a blue sky. Tree shadows come from drawing the conifers once,
+at startup, along the moonlight into a texture of how much light passes; the ground is
+always beneath the crowns, so one lookup finds its shade. Boulders are stones cut along
+random planes, sunk and capped with snow. A hare's trail runs from the water to the
+nearest tree.
 
 Conifers are grown bough by bough. At startup `forest/atlas.rs` paints needle sprays,
 hanging twigs, snow and bark into one texture. `forest/conifer.rs` bends cards of it
 along each bough: a drooping spray on top, curtains hanging beneath, tufts facing
 outward along it, and rounded mounds of snow, lit by their own shape, along it and its
 side twigs. Every tree draws its form, taper, pitch, lean and fuller side from its
-seed; the shortest are bushy saplings and the weather-damaged have gaps. Moonlight
+seed; the shortest are bushy saplings and the weather-damaged have gaps. A few old ones
+are placed by hand, bare low down so that their trunks show in the drifts. Moonlight
 reaching each bough through the crowns is worked out once and stored in the vertices.
 Foliage alpha becomes multisample coverage, so nothing needs sorting, and sprays gain
 coverage with distance to stay dense as the texture shrinks.
@@ -61,5 +73,5 @@ A release should record native and browser captures, frame timing, memory use,
 audio peak/RMS and a listening review. A successful workstation run does not
 establish ordinary-laptop performance. Realistic botanical structure is an art
 goal. Current limits include motionless boughs, clean stream banks and imperfect
-boulder contact. The procedural geometry
+stream-edge boulder contact. The procedural geometry
 remains an approximation rather than scanned photorealism.

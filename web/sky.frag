@@ -7,7 +7,7 @@ float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 void main(){
  vec2 p=gl_FragCoord.xy/Resolution;
  vec3 col=mix(vec3(0.085,0.139,0.211),vec3(0.008,0.021,0.048),smoothstep(0.3,1.0,p.y));
- vec2 m=(p-vec2(0.61,0.77))*vec2(Resolution.x/Resolution.y,1.0);
+ vec2 m=(p-vec2(0.66,0.77))*vec2(Resolution.x/Resolution.y,1.0);
  float d=length(m);
  col+=vec3(0.24,0.34,0.44)*exp(-d*10.0)*0.48;
  float moon=1.0-smoothstep(0.022,0.0235,d);

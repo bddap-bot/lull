@@ -1,20 +1,24 @@
-use crate::geometry::{Chunk, Look, StaticGeometry};
-use conifer::Tree;
+use crate::geometry::StaticGeometry;
+use conifer::{Stand, Tree};
 use macroquad::prelude::*;
-use miniquad::{VertexAttribute, VertexFormat};
 use std::f32::consts::TAU;
 
 mod atlas;
 mod conifer;
+mod snow;
 
-/// Toward the moon.
+/// Toward the moon. The sky shows it lower than this, or it would hang above the view.
 const MOON: Vec3 = Vec3::new(0.299, 0.717, -0.629);
+/// Where the prevailing wind blows, leaning leaders, loading the side it meets and drifting snow.
+const WIND: Vec3 = Vec3::new(0.97, 0., -0.24);
 /// Where the scene is seen from, but for a slow drift.
 const EYE: Vec3 = Vec3::new(0., 3.8, 14.);
+/// Height of the view, in radians.
+const VIEW: f32 = 1.38;
 
 pub struct Forest {
     ground: StaticGeometry,
-    conifers: StaticGeometry,
+    conifers: Stand,
     sky: Material,
     water: Material,
     water_mesh: Mesh,
@@ -24,6 +28,27 @@ fn hash(n: u32) -> f32 {
     let mut x = n.wrapping_mul(747796405).wrapping_add(2891336453);
     x = ((x >> ((x >> 28) + 4)) ^ x).wrapping_mul(277803737);
     ((x >> 22) ^ x) as f32 / u32::MAX as f32
+}
+
+/// Smooth noise in 0..1 that repeats every `period` cells.
+fn noise(p: Vec2, period: i32, seed: u32) -> f32 {
+    let cell = p.floor();
+    let f = p - cell;
+    let f = f * f * (3. - 2. * f);
+    let wrap = |v: f32| {
+        let low = (v as i32).rem_euclid(period);
+        [
+            low as u32,
+            if low + 1 == period { 0 } else { low as u32 + 1 },
+        ]
+    };
+    let (xs, ys) = (wrap(cell.x), wrap(cell.y));
+    let seed = seed.wrapping_mul(1_640_531_527);
+    let at =
+        |x: usize, y: usize| hash(xs[x].wrapping_mul(7349) ^ ys[y].wrapping_mul(91_813) ^ seed);
+    let top = at(0, 0) + (at(1, 0) - at(0, 0)) * f.x;
+    let bottom = at(0, 1) + (at(1, 1) - at(0, 1)) * f.x;
+    top + (bottom - top) * f.y
 }
 
 /// A repeatable stream of random numbers.
@@ -67,20 +92,22 @@ fn trees() -> Vec<Tree> {
         let z = 4.0 - hash(i * 9 + 1) * 62.0;
         place(i, z, 56., 1.1 + hash(i * 9 + 3) * 2.3)
     });
-    grown.chain(young).collect()
+    // Seen down to the foot across open snow.
+    let old = [(12.4, 1.4, 11.), (-6.4, -3.2, 12.), (-8.3, -5.4, 9.5)];
+    let old = (290..)
+        .zip(old)
+        .map(|(i, (x, z, height))| Tree::old(i, vec3(x, ground(x, z), z), height));
+    grown.chain(young).chain(old).collect()
 }
 
+/// Loose triangles, for what moves.
 struct Builder {
-    meshes: Vec<Mesh>,
-    current: Mesh,
-    trees: Vec<Tree>,
+    mesh: Mesh,
 }
 impl Builder {
     fn new() -> Self {
         Self {
-            meshes: vec![],
-            trees: vec![],
-            current: Mesh {
+            mesh: Mesh {
                 vertices: vec![],
                 indices: vec![],
                 texture: None,
@@ -88,16 +115,13 @@ impl Builder {
         }
     }
     fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, base: Vec3) {
-        if self.current.vertices.len() > 60000 {
-            self.flush();
-        }
         let normal = (b - a).cross(c - a).normalize_or_zero();
         let light = 0.38 + 0.62 * normal.dot(MOON).abs();
-        let offset = self.current.vertices.len() as u16;
+        let offset = self.mesh.vertices.len() as u16;
         for p in [a, b, c] {
             let fog = (1.0 - (-((p.z - 12.0).abs() / 64.0).powi(2)).exp()).min(0.97);
             let col = (base * light).lerp(vec3(0.078, 0.125, 0.19), fog);
-            self.current.vertices.push(Vertex::new(
+            self.mesh.vertices.push(Vertex::new(
                 p.x,
                 p.y,
                 p.z,
@@ -106,48 +130,11 @@ impl Builder {
                 Color::new(col.x, col.y, col.z, 1.),
             ));
         }
-        self.current
-            .indices
-            .extend([offset, offset + 1, offset + 2]);
-    }
-    fn snow_triangle(&mut self, a: Vec3, b: Vec3, c: Vec3) {
-        self.tri(a, b, c, vec3(0.36, 0.46, 0.59));
-        let n = self.current.vertices.len();
-        for vertex in &mut self.current.vertices[n - 3..] {
-            let p = vertex.position;
-            let normal = vec3(
-                ground(p.x - 0.1, p.z) - ground(p.x + 0.1, p.z),
-                0.2,
-                ground(p.x, p.z - 0.1) - ground(p.x, p.z + 0.1),
-            )
-            .normalize();
-            let light = 0.30 + 0.70 * normal.dot(MOON).max(0.0);
-            let mut shade: f32 = 1.0;
-            let away = -vec2(MOON.x, MOON.z).normalize();
-            for tree in &self.trees {
-                let delta = vec2(p.x - tree.foot.x, p.z - tree.foot.z);
-                let along = delta.dot(away);
-                let across = delta.perp_dot(away).abs();
-                let reach = tree.height * vec2(MOON.x, MOON.z).length() / MOON.y;
-                if along > 0.0 && along < reach {
-                    let width = (tree.radius * (1.0 - along / reach)).max(0.12);
-                    let edge = ((across - width) / 0.65).clamp(0.0, 1.0);
-                    shade = shade.min(0.48 + 0.52 * edge);
-                }
-            }
-            let drift = 0.94 + 0.06 * (p.x * 2.1 + (p.z * 0.61).sin()).sin();
-            let fog = 1.0 - (-((p.z - 12.0).abs() / 64.0).powi(2)).exp();
-            let col = (vec3(0.53, 0.65, 0.76) * light * drift * shade)
-                .lerp(vec3(0.078, 0.125, 0.19), fog);
-            vertex.color = Color::new(col.x, col.y, col.z, 1.0).into();
-        }
+        self.mesh.indices.extend([offset, offset + 1, offset + 2]);
     }
     fn ellipsoid(&mut self, center: Vec3, size: Vec3, color: Vec3) {
         for row in 0..8 {
             for column in 0..14 {
-                if self.current.vertices.len() > 59997 {
-                    self.flush();
-                }
                 let point = |r: u32, c: u32| {
                     let latitude = r as f32 / 8.0 * std::f32::consts::PI;
                     let longitude = c as f32 / 14.0 * TAU;
@@ -171,8 +158,8 @@ impl Builder {
                     point(row, column + 1),
                     color,
                 );
-                let len = self.current.vertices.len();
-                for vertex in &mut self.current.vertices[len - 6..] {
+                let len = self.mesh.vertices.len();
+                for vertex in &mut self.mesh.vertices[len - 6..] {
                     let p = vertex.position;
                     let normal = ((p - center) / (size * size)).normalize_or_zero();
                     let light = 0.35 + 0.65 * normal.dot(MOON).max(0.0);
@@ -190,33 +177,6 @@ impl Builder {
         self.tri(a - side, a + side, b, col);
         self.tri(a - up, a + up, b, col);
     }
-    fn flush(&mut self) {
-        if !self.current.vertices.is_empty() {
-            self.meshes.push(std::mem::replace(
-                &mut self.current,
-                Mesh {
-                    vertices: vec![],
-                    indices: vec![],
-                    texture: None,
-                },
-            ));
-        }
-    }
-    fn finish(mut self) -> Vec<Mesh> {
-        self.flush();
-        self.meshes
-    }
-}
-
-fn ground_chunk(mesh: Mesh) -> Chunk {
-    let vertices = mesh.vertices.iter().flat_map(|v| {
-        let color = v.color.map(|c| c as f32 / 255.);
-        v.position.to_array().into_iter().chain(color)
-    });
-    Chunk {
-        vertices: vertices.collect(),
-        indices: mesh.indices,
-    }
 }
 
 impl Forest {
@@ -225,32 +185,9 @@ impl Forest {
     }
 
     pub fn new() -> Self {
-        let mut b = Builder::new();
-        b.trees = trees();
-        let conifers = conifer::upload(&b.trees);
-        for iz in -224..40 {
-            for ix in -128..128 {
-                let x = ix as f32 * 0.5;
-                let z = iz as f32 * 0.5;
-                let a = vec3(x, ground(x, z), z);
-                let c = vec3(x + 0.5, ground(x + 0.5, z + 0.5), z + 0.5);
-                b.snow_triangle(a, vec3(x + 0.5, ground(x + 0.5, z), z), c);
-                b.snow_triangle(a, c, vec3(x, ground(x, z + 0.5), z + 0.5));
-            }
-        }
-        for i in 0..65u32 {
-            let z = 10.0 - hash(i * 3 + 910) * 75.0;
-            let side = if i % 2 == 0 { -1.0 } else { 1.0 };
-            let x = stream(z) + side * (1.9 + hash(i + 820) * 0.8);
-            let r = 0.18 + hash(i + 740) * 0.4;
-            let center = vec3(x, ground(x, z) - r * 0.32, z);
-            b.ellipsoid(center, vec3(r * 1.3, r * 0.7, r), vec3(0.12, 0.17, 0.22));
-            b.ellipsoid(
-                center + vec3(0.0, r * 0.30, 0.0),
-                vec3(r * 1.25, r * 0.46, r * 0.96),
-                vec3(0.37, 0.47, 0.59),
-            );
-        }
+        let trees = trees();
+        let conifers = conifer::upload(&trees, snow::from_moon());
+        let ground = snow::upload(&trees, &conifers.shadow);
         let sky = load_material(
             ShaderSource::Glsl {
                 vertex: include_str!("../../web/screen.vert"),
@@ -299,18 +236,7 @@ impl Forest {
                 .extend([n, n + 1, n + 2, n + 1, n + 3, n + 2]);
         }
         Self {
-            ground: StaticGeometry::upload(
-                Look {
-                    vertex: include_str!("forest/ground.vert"),
-                    fragment: include_str!("forest/ground.frag"),
-                    attributes: &[
-                        VertexAttribute::new("position", VertexFormat::Float3),
-                        VertexAttribute::new("color", VertexFormat::Float4),
-                    ],
-                    cutout: None,
-                },
-                b.finish().into_iter().map(ground_chunk).collect(),
-            ),
+            ground,
             conifers,
             sky,
             water,
@@ -332,14 +258,14 @@ impl Forest {
             position: EYE + vec3(0.18 * (t * 0.022).sin(), 0.06 * (t * 0.018).sin(), 0.),
             target: vec3(0., 3.7, -24.),
             up: vec3(0., 1., 0.),
-            fovy: 52.,
+            fovy: VIEW,
             z_near: 0.1,
             z_far: 170.,
             ..Default::default()
         };
         set_camera(&camera);
         let matrix = macroquad::camera::Camera::matrix(&camera);
-        self.conifers.draw(matrix);
+        self.conifers.trees.draw(matrix);
         self.ground.draw(matrix);
         self.water.set_uniform("Time", t);
         gl_use_material(&self.water);
@@ -391,9 +317,7 @@ impl Forest {
                 animal.branch(knee, hoof, 0.035, fur);
             }
         }
-        for mesh in animal.finish() {
-            draw_mesh(&mesh);
-        }
+        draw_mesh(&animal.mesh);
         for side in [-1., 1.] {
             for leg in [-1., 1.] {
                 let sway = (t * 2.4 + side * leg * 1.6).sin() * 0.16;

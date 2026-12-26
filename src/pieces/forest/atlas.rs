@@ -71,17 +71,8 @@ struct Blob {
     radius: f32,
 }
 
-/// Smooth noise in 0..1.
 fn noise(p: Vec2) -> f32 {
-    let cell = p.floor();
-    let f = p - cell;
-    let f = f * f * (3. - 2. * f);
-    let at = |x: f32, y: f32| {
-        super::hash((cell.x + x) as i32 as u32 ^ ((cell.y + y) as i32 as u32).wrapping_mul(7349))
-    };
-    let top = at(0., 0.) + (at(1., 0.) - at(0., 0.)) * f.x;
-    let bottom = at(0., 1.) + (at(1., 1.) - at(0., 1.)) * f.x;
-    top + (bottom - top) * f.y
+    super::noise(p, 4096, 0)
 }
 
 impl Canvas {

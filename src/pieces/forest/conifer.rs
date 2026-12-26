@@ -1,15 +1,12 @@
 //! Conifers grown bough by bough from bent cards that sample the painted atlas.
 use super::{
     atlas::{self, Tile},
-    Random, EYE, MOON,
+    Random, EYE, MOON, VIEW, WIND,
 };
-use crate::geometry::{Chunk, Cutout, Look, StaticGeometry};
+use crate::geometry::{Chunk, Look, Painting, Shadow, StaticGeometry, Texture};
 use macroquad::prelude::*;
-use miniquad::{VertexAttribute, VertexFormat};
+use miniquad::{TextureWrap, VertexAttribute, VertexFormat};
 use std::f32::consts::{PI, TAU};
-
-/// Where the prevailing wind blows, leaning leaders and loading the side it meets.
-const WIND: Vec3 = Vec3::new(0.83, 0., 0.56);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Form {
@@ -136,6 +133,17 @@ impl Tree {
             skirt,
             taper: random.range(0.55, 1.6),
             pitch: random.range(-0.34, 0.18),
+        }
+    }
+
+    /// An old tree that has shed its lower boughs, so that its trunk stands clear of the snow.
+    pub fn old(seed: u32, foot: Vec3, height: f32) -> Self {
+        let mut random = Random::new(seed * 977 + 11);
+        Self {
+            form: Form::Worn,
+            radius: height * random.range(0.15, 0.19),
+            skirt: random.range(0.24, 0.34),
+            ..Self::new(seed, foot, height)
         }
     }
 
@@ -458,7 +466,7 @@ impl Grower<'_> {
                 continue;
             }
             // On a 1080-line screen.
-            let pixels = 460. * width / (path(0.5) - EYE).length();
+            let pixels = 540. / (VIEW / 2.).tan() * width / (path(0.5) - EYE).length();
             let (rows, columns) = match pixels {
                 ..0.7 => continue,
                 ..2.5 => (4, 2),
@@ -525,30 +533,6 @@ impl Grower<'_> {
         );
     }
 
-    /// Snow banked against the foot of a trunk.
-    fn bank(&mut self, tree: &Tree) {
-        let girth = 0.05 + tree.height * 0.0125;
-        let snow = self.light(tree, tree.foot + Vec3::Y * 0.2).snow;
-        self.card(
-            Card {
-                tile: Tile::Pillow(0),
-                rows: 14,
-                columns: 4,
-            },
-            |u, v| {
-                // The tile fades at both ends, so they overlap.
-                let angle = u * TAU * 1.06;
-                let out = vec3(angle.cos(), 0., angle.sin());
-                let windward = 0.5 - 0.5 * out.dot(WIND);
-                let rim = girth * (1.2 + (3. + 1.5 * windward) * v);
-                let mut p = tree.foot + out * rim;
-                let rise = girth * (0.9 + 1.4 * windward) * (1. - v) * (1. - v);
-                p.y = super::ground(p.x, p.z) + rise - 0.14 * v * v;
-                (p, 0.4, snow * (0.9 + 0.5 * out.dot(MOON) * (1. - v)))
-            },
-        );
-    }
-
     fn feather(&mut self, from: Vec3, heading: Vec3, length: f32, light: (f32, f32), pick: usize) {
         let up = (Vec3::Y - heading * heading.y).normalize_or_zero();
         let up = if up == Vec3::ZERO { Vec3::X } else { up };
@@ -598,9 +582,6 @@ impl Grower<'_> {
                 )
         };
         self.trunk(tree, &axis, detail);
-        if detail.feathers {
-            self.bank(tree);
-        }
         let count = detail.boughs[tree.form as usize];
         let fuller = random.range(0., TAU);
         let holes: Vec<(f32, f32, f32)> = (0..if tree.form == Form::Worn { 5 } else { 0 })
@@ -713,7 +694,13 @@ impl Grower<'_> {
 /// How soon fine sprays thin out, in crown radii per metre of distance.
 const THINNING: f32 = 0.055;
 
-pub fn upload(trees: &[Tree]) -> StaticGeometry {
+pub struct Stand {
+    pub trees: StaticGeometry,
+    /// Moonlight that reaches the ground through the crowns.
+    pub shadow: Shadow,
+}
+
+pub fn upload(trees: &[Tree], from_moon: Mat4) -> Stand {
     let mut order: Vec<&Tree> = trees.iter().collect();
     order.sort_by(|a, b| {
         (a.foot - EYE)
@@ -728,20 +715,25 @@ pub fn upload(trees: &[Tree]) -> StaticGeometry {
     for tree in order {
         grower.grow(tree);
     }
-    StaticGeometry::upload(
-        Look {
-            vertex: include_str!("needles.vert"),
-            fragment: include_str!("needles.frag"),
-            attributes: &[
-                VertexAttribute::new("position", VertexFormat::Float3),
-                VertexAttribute::new("texcoord", VertexFormat::Float2),
-                VertexAttribute::new("light", VertexFormat::Float3),
-            ],
-            cutout: Some(&Cutout {
+    let look = Look {
+        vertex: include_str!("needles.vert"),
+        fragment: include_str!("needles.frag"),
+        attributes: &[
+            VertexAttribute::new("position", VertexFormat::Float3),
+            VertexAttribute::new("texcoord", VertexFormat::Float2),
+            VertexAttribute::new("light", VertexFormat::Float3),
+        ],
+        textures: &[(
+            "Atlas",
+            Texture::Painted(Painting {
                 texels: atlas::paint(),
                 size: atlas::SIZE as u32,
+                wrap: TextureWrap::Clamp,
             }),
-        },
-        grower.chunks,
-    )
+        )],
+        cutout: true,
+    };
+    let trees = StaticGeometry::upload(&look, grower.chunks);
+    let shadow = trees.shadow(&look, include_str!("shadow.frag"), from_moon, 2048);
+    Stand { trees, shadow }
 }
