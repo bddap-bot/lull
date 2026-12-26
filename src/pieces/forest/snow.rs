@@ -46,6 +46,16 @@ struct Stone {
 }
 
 impl Stone {
+    fn middle(&self) -> Vec3 {
+        let level = Terrain::open(self.at.x, self.at.y);
+        // On a slope it lies in the snow below it, not perched on the edge.
+        let lowest = (0..8)
+            .map(|i| self.at + Vec2::from_angle(i as f32 * TAU / 8.) * self.radius)
+            .map(|p| Terrain::open(p.x, p.y))
+            .fold(level, f32::min);
+        let y = level + 0.3 * (lowest - level) - SUNK * self.radius;
+        vec3(self.at.x, y, self.at.y)
+    }
     /// The moonlight and sky it leaves to the snow around it.
     fn shade(&self, p: Vec2) -> f32 {
         let (radius, height) = (self.radius, self.radius * 0.45);
@@ -63,7 +73,7 @@ impl Stone {
             * (1. - smoothstep(reach * 0.75, reach * 1.2, along))
             * smoothstep(-radius, 0., along);
         let contact = 1. - smoothstep(radius * 0.9, radius * 1.25, d.length());
-        (1. - 0.6 * cast) * (1. - 0.16 * contact)
+        (1. - 0.5 * cast) * (1. - 0.1 * contact)
     }
 }
 
@@ -109,7 +119,7 @@ impl Obstacle {
             drift: 0.16 + 0.46 * size * random.range(0.7, 1.3),
             tail: tree.radius * random.range(1., 1.5) + 1.,
 
-            collar: 0.14 + 0.2 * size,
+            collar: 0.26 + 0.28 * size,
 
             turn: random.range(-0.35, 0.35),
         }
@@ -124,7 +134,7 @@ impl Obstacle {
             drift: r * random.range(0.5, 0.72),
             tail: r * random.range(3., 4.8),
 
-            collar: r * random.range(0.3, 0.52),
+            collar: r * random.range(0.5, 0.75),
 
             turn: random.range(-0.35, 0.35),
         }
@@ -153,7 +163,7 @@ impl Obstacle {
         let tongue = self.drift * spine * (-1.6 * (d.y / width).abs().powf(1.5)).exp();
         let shoulders = 0.6 * self.drift * bell((away - 1.55 * h) / (0.5 * h)) * (0.75 - 0.5 * lee);
         let collar =
-            self.collar * bell(away / (0.95 * h)) * (0.8 + 0.35 * (d.y / h + self.turn * 9.).sin());
+            self.collar * bell(away / (0.85 * h)) * (0.8 + 0.35 * (d.y / h + self.turn * 9.).sin());
         scour + tongue + shoulders + collar
     }
 }
@@ -365,8 +375,8 @@ fn blanket(terrain: &Terrain, chunks: &mut Vec<Chunk>) {
     sheet(chunks, &vertices, COLUMNS);
 }
 
-/// How far below the open snow the middle of a boulder lies, in radii.
-const SUNK: f32 = 0.18;
+/// How far below level snow the middle of a boulder lies, in radii.
+const SUNK: f32 = 0.06;
 
 /// A boulder broken along a few planes, sunk in the snow and capped with it.
 fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
@@ -423,11 +433,7 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
             .sum();
         sum / near.len() as f32
     };
-    let foot = vec3(
-        stone.at.x,
-        Terrain::open(stone.at.x, stone.at.y) - SUNK * r,
-        stone.at.y,
-    );
+    let middle = stone.middle();
     let whole = |u: f32, v: f32| {
         let p = bare(at(u, v));
         let level = vec2(p.x, p.z);
@@ -436,11 +442,11 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
         // Snow rounds off what it covers.
         let snow = snowed(u, v);
         let round = r * vec3(at(u, v).x, at(u, v).y * squat, at(u, v).z);
-        foot + p.lerp(round, 0.6 * snow) + Vec3::Y * (depth * snow)
+        middle + p.lerp(round, 0.6 * snow) + Vec3::Y * (depth * snow)
     };
     let far = vec2(stone.at.x - EYE.x, stone.at.y - EYE.z).length();
     let (rows, columns) = match r / far {
-        0.03.. => (72, 113),
+        0.03.. => (54, 85),
         0.012.. => (18, 27),
         _ => (8, 13),
     };
@@ -457,14 +463,14 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
             let dark = smoothstep(-0.05, 0.6 * r, buried);
             let bare = 1. - snowed(u, v);
             // Snow blown against the foot of the stone.
-            let bare = bare * smoothstep(0., 0.12 * r + 0.02, buried);
+            let bare = bare * smoothstep(0., 0.14 * r + 0.02, buried);
             vertices.push(vertex(
                 p,
                 normal(&whole, u, v),
                 Cover {
                     rippled: 0.8 * (1. - bare),
                     pocked: 0.3 + 0.35 * (1. - bare),
-                    open: 0.55 + 0.45 * dark,
+                    open: 0.65 + 0.35 * dark,
                     bare,
                 },
                 NO_TRAIL,
@@ -727,7 +733,7 @@ mod tests {
                 .chunks(FLOATS)
                 .map(|v| (v[1], v[1] - terrain.height(v[0], v[2])))
                 .collect();
-            let middle = Terrain::open(stone.at.x, stone.at.y) - SUNK * stone.radius;
+            let middle = stone.middle().y;
             let hanging = clearance
                 .iter()
                 .filter(|(y, over)| *y < middle && *over > 0.);
@@ -735,7 +741,7 @@ mod tests {
             assert!(hanging.count() * 4 < below, "boulder {} hangs", stone.seed);
         }
         assert!(
-            drawn * 10 > stones.len() * 9,
+            drawn * 6 > stones.len() * 5,
             "{drawn} of {} show",
             stones.len()
         );

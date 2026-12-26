@@ -22,8 +22,9 @@ void main(){
  vec2 across=vec2(-WIND.y,WIND.x);
  vec2 p=vec2(dot(world.xz,WIND),dot(world.xz,across));
  // Two sizes of the same relief, turned against each other so that neither repeats visibly.
- // Mipmaps smear what is seen edge on; with a still camera, a sharper one cannot shimmer.
- float sharp=-0.7-2.2*(1.0-smoothstep(0.05,0.4,dot(face,toEye)));
+ // Mipmaps smear what is seen edge on, and the camera drifts too slowly for a sharper one to
+ // shimmer.
+ float sharp=-0.7-1.4*(1.0-smoothstep(0.05,0.4,dot(face,toEye)));
  vec4 fine=texture2D(Relief,p/TILE,sharp)*2.0-1.0;
  vec2 q=vec2(0.966*p.x+0.259*p.y,0.966*p.y-0.259*p.x);
  vec4 broad=texture2D(Relief,q/(TILE*3.7)+0.37,sharp)*2.0-1.0;
@@ -53,7 +54,7 @@ void main(){
  float soft=texture2D(Shadow,moonward,3.0).r;
  float moon=mix(gap,soft,0.45)*kind.z;
  // Skylight is so even that shade would lose its relief.
- dent*=1.0+0.9*(1.0-moon);
+ dent*=1.0+1.5*(1.0-moon);
  vec3 n=normalize(face-dent);
  float facing=max(dot(n,MOON),0.0);
  // Snow passes light on, so slopes turned from the moon darken slowly and bluely.

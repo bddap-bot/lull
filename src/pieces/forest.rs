@@ -75,7 +75,10 @@ fn ground(x: f32, z: f32) -> f32 {
     let hills = 1.15 * (x * 0.19 + z * 0.11).sin()
         + 0.65 * (z * 0.27 - x * 0.09).cos()
         + 0.18 * (x * 0.73 + z * 0.32).sin();
-    -0.34 + (1.0 - (-((d / 3.0).powi(2))).exp()) * (1.65 + hills).max(0.9) + (d * 0.025).min(1.4)
+    // Hollows level out gently, since a fall away from the eye is seen edge on.
+    let above = 0.45 + hills;
+    let rise = 1.2 + 0.5 * (above + (above * above + 0.3).sqrt());
+    -0.34 + (1.0 - (-((d / 3.0).powi(2))).exp()) * rise + (d * 0.025).min(1.4)
 }
 
 fn trees() -> Vec<Tree> {
@@ -93,7 +96,7 @@ fn trees() -> Vec<Tree> {
         place(i, z, 56., 1.1 + hash(i * 9 + 3) * 2.3)
     });
     // Seen down to the foot across open snow.
-    let old = [(12.4, 1.4, 11.), (-6.4, -3.2, 12.), (-8.3, -5.4, 9.5)];
+    let old = [(11.3, 1.9, 11.), (-6.4, -3.2, 12.), (-8.3, -5.4, 9.5)];
     let old = (290..)
         .zip(old)
         .map(|(i, (x, z, height))| Tree::old(i, vec3(x, ground(x, z), z), height));
