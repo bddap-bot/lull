@@ -11,6 +11,7 @@ const usage = `usage: measure-web.mjs [options] CHROMIUM [-- CHROMIUM_FLAG...]
   --url URL       gallery build to measure (default: the live one)
   --size WxH      drawing size, repeatable (default: 1280x720 and 1920x1080)
   --seconds N     length of each sample (default: 30)
+  --samples N     samples of each size, one after another in one page (default: 1)
   --cost          break the frame's cost down instead, without a frame-rate limit`;
 
 const { values: options, positionals } = parseArgs({
@@ -19,12 +20,19 @@ const { values: options, positionals } = parseArgs({
     url: { type: "string", default: "https://bddap-bot.github.io/lull/" },
     size: { type: "string", multiple: true, default: ["1280x720", "1920x1080"] },
     seconds: { type: "string", default: "30" },
+    samples: { type: "string", default: "1" },
     cost: { type: "boolean", default: false },
   },
 });
 const [chromium, ...chromiumFlags] = positionals;
 const seconds = Number(options.seconds);
-if (!chromium || !(seconds > 0) || !options.size.every((size) => /^[1-9]\d*x[1-9]\d*$/.test(size))) {
+const sampleCount = Number(options.samples);
+if (
+  !chromium ||
+  !(seconds > 0) ||
+  !(Number.isInteger(sampleCount) && sampleCount > 0) ||
+  !options.size.every((size) => /^[1-9]\d*x[1-9]\d*$/.test(size))
+) {
   console.error(usage);
   process.exit(2);
 }
@@ -116,6 +124,19 @@ async function openPage({ width, height, flags, inject }) {
     async cpuSeconds() {
       const { processInfo } = await send("SystemInfo.getProcessInfo");
       return Object.fromEntries(processInfo.map(({ id, type, cpuTime }) => [`${type} ${id}`, cpuTime]));
+    },
+    async residentMebibytes() {
+      const { processInfo } = await send("SystemInfo.getProcessInfo");
+      const resident = {};
+      for (const { id, type } of processInfo) {
+        try {
+          const kibibytes = /^VmRSS:\s+(\d+)/m.exec(readFileSync(`/proc/${id}/status`, "utf8"))?.[1] ?? 0;
+          resident[type] = (resident[type] ?? 0) + kibibytes / 1024;
+        } catch (error) {
+          if (!["ENOENT", "ESRCH"].includes(error.code)) throw error;
+        }
+      }
+      return resident;
     },
     async close() {
       await send("Browser.close").catch(() => {});
@@ -265,6 +286,7 @@ function summary(values) {
   const mean = sorted.reduce((sum, value) => sum + value, 0) / sorted.length;
   return { mean, p95: at(0.95), max: sorted.at(-1) };
 }
+const SETTLE_MILLISECONDS = 3000;
 const ms = (value) => value.toFixed(2);
 
 let described = false;
@@ -279,7 +301,6 @@ async function describe(page) {
 }
 
 async function sample(page) {
-  await sleep(3000);
   const before = await page.cpuSeconds();
   const began = performance.now();
   await page.evaluate("lullReset()");
@@ -296,21 +317,27 @@ async function sample(page) {
 }
 
 async function frameIntervals() {
-  const rows = [];
+  let headed = false;
   for (const [width, height] of sizes) {
     const page = await openPage({ width, height, flags: [], inject: `(${instrument})()` });
     await describe(page);
     await page.click();
-    const { intervals, work } = await sample(page);
+    await sleep(SETTLE_MILLISECONDS);
+    if (!headed) {
+      console.log("| Size | Frames | Interval mean ms | p95 ms | max ms | fps | Script ms | Memory MiB |");
+      console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
+      headed = true;
+    }
+    for (let taken = 0; taken < sampleCount; taken++) {
+      const { intervals, work } = await sample(page);
+      const { mean, p95, max } = summary(intervals);
+      const memory = Object.entries(await page.residentMebibytes()).map(([type, held]) => `${type} ${held.toFixed(0)}`);
+      console.log(
+        `| ${width}x${height} | ${intervals.length} | ${ms(mean)} | ${ms(p95)} | ${ms(max)} | ${(1000 / mean).toFixed(1)} | ${ms(summary(work).mean)} | ${memory.join(", ")} |`,
+      );
+    }
     await page.close();
-    const { mean, p95, max } = summary(intervals);
-    rows.push(
-      `| ${width}x${height} | ${intervals.length} | ${ms(mean)} | ${ms(p95)} | ${ms(max)} | ${(1000 / mean).toFixed(1)} | ${ms(summary(work).mean)} |`,
-    );
   }
-  console.log("| Size | Frames | Interval mean ms | p95 ms | max ms | fps | Script ms |");
-  console.log("| --- | --- | --- | --- | --- | --- | --- |");
-  console.log(rows.join("\n"));
 }
 
 async function costs() {
@@ -322,6 +349,7 @@ async function costs() {
       const page = await openPage({ width, height, flags, inject });
       await describe(page);
       if (variant === "sound on") await page.click();
+      await sleep(SETTLE_MILLISECONDS);
       samples[variant] = await sample(page);
       await page.close();
     }

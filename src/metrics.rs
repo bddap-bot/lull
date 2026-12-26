@@ -1,6 +1,10 @@
 use macroquad::prelude::*;
 
+const WARM_UP_SECONDS: f64 = 2.;
+const SAMPLE_SECONDS: f64 = 30.;
+
 pub struct Metrics {
+    sample_ends: f64,
     query: u32,
     pending: bool,
     active: bool,
@@ -10,7 +14,6 @@ pub struct Metrics {
     frames: Vec<f32>,
     cpu: Vec<f32>,
     gpu: Vec<f32>,
-    reported: bool,
 }
 fn thread_seconds() -> f64 {
     let mut time = libc::timespec {
@@ -21,6 +24,12 @@ fn thread_seconds() -> f64 {
         libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time);
     }
     time.tv_sec as f64 + time.tv_nsec as f64 * 1e-9
+}
+fn resident_mebibytes() -> Option<f32> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let line = status.lines().find_map(|l| l.strip_prefix("VmRSS:"))?;
+    let kibibytes: f32 = line.split_whitespace().next()?.parse().ok()?;
+    Some(kibibytes / 1024.)
 }
 impl Metrics {
     pub fn new() -> Self {
@@ -60,6 +69,7 @@ impl Metrics {
             eprintln!("GPU timing unavailable: timer queries unsupported");
         }
         Self {
+            sample_ends: WARM_UP_SECONDS + SAMPLE_SECONDS,
             query,
             pending: false,
             active: false,
@@ -69,11 +79,10 @@ impl Metrics {
             frames: vec![],
             cpu: vec![],
             gpu: vec![],
-            reported: false,
         }
     }
-    pub fn begin(&mut self, t: f32) {
-        if self.reported || t < 2.0 {
+    pub fn begin(&mut self, t: f64) {
+        if t < WARM_UP_SECONDS {
             return;
         }
         let now_cpu = thread_seconds();
@@ -95,7 +104,8 @@ impl Metrics {
                 self.pending = false;
             }
         }
-        if t >= 32.0 {
+        if t >= self.sample_ends {
+            eprintln!("Sample ending at {t:.0} s");
             for (label, values) in [
                 ("Frame interval", &mut self.frames),
                 ("CPU scene submission", &mut self.cpu),
@@ -105,15 +115,19 @@ impl Metrics {
                 if !values.is_empty() {
                     values.sort_by(f32::total_cmp);
                     eprintln!(
-                        "{label}: {} samples; mean {:.3} ms; p95 {:.3} ms",
+                        "{label}: {} samples; mean {:.3} ms; p95 {:.3} ms; max {:.3} ms",
                         values.len(),
                         values.iter().sum::<f32>() / values.len() as f32,
-                        values[values.len() * 95 / 100]
+                        values[values.len() * 95 / 100],
+                        values[values.len() - 1]
                     );
+                    values.clear();
                 }
             }
-            self.reported = true;
-            return;
+            if let Some(memory) = resident_mebibytes() {
+                eprintln!("Memory held: {memory:.1} MiB");
+            }
+            self.sample_ends = t + SAMPLE_SECONDS;
         }
         self.frames.push(get_frame_time() * 1000.0);
         self.active = self.query != 0 && !self.pending;
@@ -124,8 +138,8 @@ impl Metrics {
         }
         self.cpu_started = thread_seconds();
     }
-    pub fn end(&mut self, t: f32) {
-        if self.reported || t < 2.0 {
+    pub fn end(&mut self, t: f64) {
+        if t < WARM_UP_SECONDS {
             return;
         }
         unsafe {

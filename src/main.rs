@@ -124,7 +124,7 @@ async fn main() {
         let t = get_time() - began;
         #[cfg(target_os = "linux")]
         if let Some(metrics) = &mut metrics {
-            metrics.begin(t as f32);
+            metrics.begin(t);
         }
         let pressed = get_last_key_pressed();
         if screensaver
@@ -287,7 +287,7 @@ async fn main() {
         }
         #[cfg(target_os = "linux")]
         if let Some(metrics) = &mut metrics {
-            metrics.end(t as f32);
+            metrics.end(t);
         }
         next_frame().await;
     }

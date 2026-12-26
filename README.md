@@ -42,7 +42,7 @@ cargo clippy --all-targets -- -D warnings
 on keyboard or pointer activity after a two-second grace period.
 `--mute` suppresses automatic native playback. `--clean` hides the overlay.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
-`--measure` reports a 30-second sample of frame intervals after startup.
+`--measure` reports frame intervals and memory every 30 seconds.
 `--forest` or `--dice` opens that piece; in a browser, `?piece=forest` or `?piece=dice`.
 
 ```sh
@@ -56,7 +56,7 @@ publishes the static site on every push to `main`.
 
 ### Browser frame rate
 
-`scripts/measure-web.mjs` prints the frame intervals of the live page, or of another
+`scripts/measure-web.mjs` prints the frame intervals and memory of the live page, or of another
 build given with `--url`, in a Chromium you name. It needs Node 22 or later. On a Linux
 machine whose screen is off or in use, give it a headless compositor:
 
@@ -68,6 +68,10 @@ gamescope --backend headless -W 1920 -H 1080 -r 60 -- \
 
 Xvfb is no substitute: it copies every frame through the CPU. Check that the renderer
 printed is the GPU you mean to measure.
+
+`--size 1920x1080 --samples 60` takes half an hour, a row for each 30 seconds, which shows
+whether memory and frame rate hold. Pick a piece in the URL, or the hour may change it. Memory is what each
+process holds, read on Linux, without what a graphics card holds of its own.
 
 Intervals stop at the display's refresh, so compare two builds with `--cost`. It lifts
 the limit and splits each shader program's GPU time into vertices, covering pixels
