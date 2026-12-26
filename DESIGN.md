@@ -13,16 +13,18 @@ detailed animal model. A very slow, bounded camera drift preserves the compositi
 without navigation. Water highlights advect through procedural eddies.
 
 `forest/snow.rs` shapes the ground in rows across the view, denser near the camera and
-along the stream. The wind that leans the trees also piles wind forms, scours a hollow at
-each trunk and boulder, and leaves a drift in its lee. Finer relief is one tiling texture
-of slopes painted at startup: ripples and grain in two channels, pits from snow and
-needles shed by the boughs in the other two. The shader lays it on at two sizes turned
-against each other, fades ripples and brings up pits beneath the crowns, takes the relief
-of steep faces from the side, and lights the result from the moon and a blue sky. Tree shadows come from drawing the conifers once,
-at startup, along the moonlight into a texture of how much light passes; the ground is
-always beneath the crowns, so one lookup finds its shade. Boulders are stones cut along
-random planes, sunk and capped with snow. A hare's trail runs from the water to the
-nearest tree.
+along the stream. The wind that leans the trees also piles wind forms, scours a hollow
+at each trunk, and leaves drifts in the lee of trunks and boulders. Snow banks up the
+sides of boulders, whichever way the ground falls, except where the water keeps it off,
+and up the foot of the nearer bare trunks. Finer relief is one tiling texture of slopes
+painted at startup: ripples and grain in two channels, pits from snow and needles shed
+by the boughs in the other two. The shader lays it on at two sizes turned against each
+other, fades ripples and brings up pits beneath the crowns, takes the relief of steep
+faces from the side, and lights the result from the moon and a blue sky. Tree shadows
+come from drawing the conifers once, at startup, along the moonlight into a texture of
+how much light passes; the ground is always beneath the crowns, so one lookup finds its
+shade. Boulders are stones cut along random planes, sunk and capped with snow. A hare's
+trail runs from the water to the nearest tree.
 
 Conifers are grown bough by bough. At startup `forest/atlas.rs` paints needle sprays,
 hanging twigs, snow and bark into one texture. `forest/conifer.rs` bends cards of it

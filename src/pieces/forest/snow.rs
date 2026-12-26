@@ -41,20 +41,49 @@ fn downwind(p: Vec2) -> Vec2 {
 
 struct Stone {
     at: Vec2,
+    /// Height of its middle.
+    level: f32,
     radius: f32,
     seed: u32,
 }
 
 impl Stone {
-    fn middle(&self) -> Vec3 {
-        let level = Terrain::open(self.at.x, self.at.y);
+    fn new(at: Vec2, radius: f32, seed: u32) -> Self {
+        let level = Terrain::open(at.x, at.y);
         // On a slope it lies in the snow below it, not perched on the edge.
         let lowest = (0..8)
-            .map(|i| self.at + Vec2::from_angle(i as f32 * TAU / 8.) * self.radius)
+            .map(|i| at + Vec2::from_angle(i as f32 * TAU / 8.) * radius)
             .map(|p| Terrain::open(p.x, p.y))
             .fold(level, f32::min);
-        let y = level + 0.3 * (lowest - level) - SUNK * self.radius;
-        vec3(self.at.x, y, self.at.y)
+        Self {
+            at,
+            level: level + 0.3 * (lowest - level) - SUNK * radius,
+            radius,
+            seed,
+        }
+    }
+    /// Raises the snow around it to a ragged line on its sides, whichever way the ground falls.
+    fn bank(&self, p: Vec2, snow: f32) -> f32 {
+        let d = (p - self.at) / self.radius;
+        let away = d.length();
+        if away > 7. {
+            return snow;
+        }
+        let way = downwind(d) / away.max(0.01);
+        let ragged = field(way * 1.7 + vec2(self.seed as f32 * 7.3, 40.), 31) - 0.5;
+        // Highest toward the eye, where it hides the hard line between stone and snow.
+        let seen = d.dot((vec2(EYE.x, EYE.z) - self.at).normalize()) / away.max(0.01);
+        // Snow lies about as deep against every stone, so it leaves more of a large one bare.
+        let usual = 0.98 - 0.4 * self.radius;
+        let climb = (usual + 0.18 * way.x + 0.24 * seen + 0.3 * ragged).clamp(0.6, 1.2);
+        let line = self.level + self.radius * climb;
+        // The water keeps the snow from closing over it.
+        let ashore = smoothstep(1.2, 1.6, (p.x - stream(p.y)).abs());
+        // Steepest where it meets the stone; a level bank would look like a floor it stands on.
+        // Downwind it trails off far.
+        let trail = 0.42 + 0.75 * smoothstep(0.1, 1., way.x);
+        let spread = ashore * (-(away - 1.05).max(0.) / trail).exp();
+        snow + (line - snow).max(0.) * spread
     }
     /// The moonlight and sky it leaves to the snow around it.
     fn shade(&self, p: Vec2) -> f32 {
@@ -78,27 +107,43 @@ impl Stone {
 }
 
 fn stones() -> Vec<Stone> {
-    (0..80u32)
+    let mut strewn: Vec<Stone> = (0..80u32)
         .map(|i| {
             let mut random = Random::new(i + 9100);
             let z = 10.5 - random.range(0., 1.).powf(1.3) * 78.;
             let side = if i % 2 == 0 { -1. } else { 1. };
-            let away = 1.75 + 2.6 * random.range(0., 1.).powi(2);
-            Stone {
-                at: vec2(stream(z) + side * away, z),
-                radius: 0.2 + 0.58 * random.range(0., 1.).powi(3),
-                seed: i,
-            }
+            let inland = 2.25 * random.range(0., 1.).powi(2);
+            let radius = 0.34 + 0.44 * random.range(0., 1.).powi(3);
+            // Back from the water, where snow can lie all round it.
+            let away = 1.7 + 2.8 * radius + inland;
+            Stone::new(vec2(stream(z) + side * away, z), radius, i)
         })
-        .collect()
+        // Looked down on from close by, a bank shows no height and the stone seems laid on the snow.
+        .filter(|stone| stone.at.distance(vec2(EYE.x, EYE.z)) > 9.)
+        // Nor on the hare's way.
+        .filter(|stone| trail(stone.at)[1].abs() > 1.)
+        .collect();
+    // Each needs room for snow to heap against it, the largest first.
+    strewn.sort_by(|a, b| b.radius.total_cmp(&a.radius));
+    let mut stones: Vec<Stone> = vec![];
+    for stone in strewn {
+        let apart =
+            |other: &Stone| stone.at.distance(other.at) > 1.6 * (stone.radius + other.radius);
+        if stones.iter().all(apart) {
+            stones.push(stone);
+        }
+    }
+    stones
 }
 
 /// Something the wind goes around.
 struct Obstacle {
     at: Vec2,
-    /// Radius of the hollow scoured around it.
+    /// Radius of the hollow scoured around it, by which its drift is measured too.
     hollow: f32,
     depth: f32,
+    /// Height of the rim where the scoured snow lands.
+    shoulders: f32,
     /// Height and length of the drift in its lee.
     drift: f32,
     tail: f32,
@@ -116,10 +161,11 @@ impl Obstacle {
             at: vec2(tree.foot.x, tree.foot.z),
             hollow: 0.24 + 0.42 * size * random.range(0.8, 1.25),
             depth: 0.02 + 0.05 * size * random.range(0.7, 1.2),
+            shoulders: 0.1 + 0.27 * size,
             drift: 0.16 + 0.46 * size * random.range(0.7, 1.3),
             tail: tree.radius * random.range(1., 1.5) + 1.,
 
-            collar: 0.26 + 0.28 * size,
+            collar: 0.16 + 0.18 * size,
 
             turn: random.range(-0.35, 0.35),
         }
@@ -130,11 +176,13 @@ impl Obstacle {
         Self {
             at: stone.at,
             hollow: r * 1.4,
-            depth: r * random.range(0.06, 0.18),
-            drift: r * random.range(0.5, 0.72),
+            depth: 0.,
+            shoulders: 0.,
+            drift: r * random.range(0.8, 1.05),
             tail: r * random.range(3., 4.8),
 
-            collar: r * random.range(0.5, 0.75),
+            // `Stone::bank` heaps snow around a stone instead.
+            collar: 0.,
 
             turn: random.range(-0.35, 0.35),
         }
@@ -161,7 +209,7 @@ impl Obstacle {
         };
         let width = h * (0.8 - 0.5 * run.min(1.));
         let tongue = self.drift * spine * (-1.6 * (d.y / width).abs().powf(1.5)).exp();
-        let shoulders = 0.6 * self.drift * bell((away - 1.55 * h) / (0.5 * h)) * (0.75 - 0.5 * lee);
+        let shoulders = self.shoulders * bell((away - 1.55 * h) / (0.5 * h)) * (0.75 - 0.5 * lee);
         let collar =
             self.collar * bell(away / (0.85 * h)) * (0.8 + 0.35 * (d.y / h + self.turn * 9.).sin());
         scour + tongue + shoulders + collar
@@ -175,7 +223,7 @@ struct Cover {
     pocked: f32,
     /// Moonlight and sky that boulders leave.
     open: f32,
-    /// Bare stone instead of snow.
+    /// Bare stone at one, snow at zero, and at minus one snow blown against a stone's foot.
     bare: f32,
 }
 
@@ -218,14 +266,22 @@ impl<'a> Terrain<'a> {
         let blown = 0.32 * (pillow - 0.5) * (0.5 + swell) + 0.22 * (ridge - 0.5) * swell;
         // Too small for the coarse mesh far off, where it would only shimmer.
         let near = 1. - smoothstep(9., 26., (p - vec2(EYE.x, EYE.z)).length());
-        let hummock = 0.075 * near * (drifted(w.x / 0.4 + bend * 2., w.y / 0.8, 7) - 0.5);
+        let hummock = 0.11 * near * (drifted(w.x / 0.4 + bend * 2., w.y / 0.8, 7) - 0.5);
         ground(x, z) + bank * (blown + hummock)
     }
     fn height(&self, x: f32, z: f32) -> f32 {
         let p = vec2(x, z);
         let bank = Self::bank(x, z);
         let drifts: f32 = self.obstacles.iter().map(|o| o.relief(p)).sum();
-        Self::open(x, z) + drifts * (0.35 + 0.65 * bank)
+        let snow = Self::open(x, z) + drifts * (0.35 + 0.65 * bank);
+        self.stones
+            .iter()
+            .fold(snow, |snow, stone| stone.bank(p, snow))
+    }
+    fn normal(&self, x: f32, z: f32) -> Vec3 {
+        let e = 0.08;
+        let rise = |dx: f32, dz: f32| self.height(x + dx, z + dz) - self.height(x - dx, z - dz);
+        vec3(-rise(e, 0.), 2. * e, -rise(0., e)).normalize()
     }
     fn cover(&self, x: f32, z: f32) -> Cover {
         let p = vec2(x, z);
@@ -234,11 +290,11 @@ impl<'a> Terrain<'a> {
             .iter()
             .map(|tree| {
                 let away = p - vec2(tree.foot.x, tree.foot.z);
-                let edge = tree.radius * 1.6 + 0.4;
+                let edge = tree.radius * 2. + 0.6;
                 if away.length_squared() > edge * edge {
                     return 0.;
                 }
-                1. - smoothstep(tree.radius * 0.75, edge, away.length())
+                1. - smoothstep(tree.radius, edge, away.length())
             })
             .fold(0., f32::max);
         let calm = smoothstep(
@@ -376,7 +432,7 @@ fn blanket(terrain: &Terrain, chunks: &mut Vec<Chunk>) {
 }
 
 /// How far below level snow the middle of a boulder lies, in radii.
-const SUNK: f32 = 0.06;
+const SUNK: f32 = 0.42;
 
 /// A boulder broken along a few planes, sunk in the snow and capped with it.
 fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
@@ -392,7 +448,7 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
         .collect();
     let r = stone.radius;
     let stretch = Vec2::from_angle(random.range(0., TAU));
-    let long = random.range(1., 1.25);
+    let long = random.range(1., 1.12);
     let squat = random.range(0.7, 1.);
     let bare = |n: Vec3| {
         let cut: f32 = planes
@@ -422,7 +478,7 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
         let n = normal(&|u, v| bare(at(u, v)), u, v);
         let n = (n + 0.9 * at(u, v)).normalize_or_zero();
         let ragged = 0.1 * (u * TAU * 2. + phase).sin() + 0.03 * (u * TAU * 5. + phase * 3.).sin();
-        smoothstep(0.5, 0.9, n.y + lean.dot(vec2(n.x, n.z)) + ragged)
+        smoothstep(0.76, 0.98, n.y + lean.dot(vec2(n.x, n.z)) + ragged)
     };
     // Averaged, since a cap is thicker than the ledges it hides.
     let snowed = |u: f32, v: f32| {
@@ -433,7 +489,7 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
             .sum();
         sum / near.len() as f32
     };
-    let middle = stone.middle();
+    let middle = vec3(stone.at.x, stone.level, stone.at.y);
     let whole = |u: f32, v: f32| {
         let p = bare(at(u, v));
         let level = vec2(p.x, p.z);
@@ -461,26 +517,68 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
             let buried = p.y - terrain.height(p.x, p.z);
             seen |= buried > 0.1 * r;
             let dark = smoothstep(-0.05, 0.6 * r, buried);
-            let bare = 1. - snowed(u, v);
-            // Snow blown against the foot of the stone.
-            let bare = bare * smoothstep(0., 0.14 * r + 0.02, buried);
+            let ragged = 0.06 * (u * TAU * 3. + phase).sin() + 0.05 * (u * TAU * 7. - phase).sin();
+            let clear = smoothstep(-0.1, 0.1, buried / r + ragged);
+            let bare = clear * (2. - snowed(u, v)) - 1.;
+            let snowy = 1. - bare.max(0.);
+            let (mut normal, mut open) = (normal(&whole, u, v), 0.85 + 0.15 * dark);
+            if bare < 0. && buried > -0.3 * r {
+                // Lit as the bank it leaves, so that no edge shows there.
+                let out = vec2(p.x, p.z) - stone.at;
+                let beside = stone.at + out.clamp_length_min(1.3 * r);
+                normal = normal
+                    .lerp(terrain.normal(beside.x, beside.y), -bare)
+                    .normalize();
+                open += (terrain.cover(beside.x, beside.y).open - open) * -bare;
+            }
             vertices.push(vertex(
                 p,
-                normal(&whole, u, v),
+                normal,
                 Cover {
-                    rippled: 0.8 * (1. - bare),
-                    pocked: 0.3 + 0.35 * (1. - bare),
-                    open: 0.65 + 0.35 * dark,
+                    rippled: 0.8 * snowy,
+                    pocked: 0.3 + 0.35 * snowy,
+                    open,
                     bare,
                 },
                 NO_TRAIL,
             ));
         }
     }
-    // A neighbour's drift may have covered it.
+    // Snow may have covered it.
     if seen {
         sheet(chunks, &vertices, columns);
     }
+}
+
+/// Snow blown up the foot of a bare trunk, too narrow for the ground's own mesh.
+fn plaster(terrain: &Terrain, tree: &Tree, chunks: &mut Vec<Chunk>) {
+    const COLUMNS: usize = 41;
+    const ROWS: usize = 12;
+    let foot = vec2(tree.foot.x, tree.foot.z);
+    let girth = tree.girth();
+    let at = |row: f32, column: f32| {
+        let way = Vec2::from_angle(column / (COLUMNS - 1) as f32 * TAU);
+        let out = row / (ROWS - 1) as f32;
+        // Heaped in the lee, and thin where the wind strikes.
+        let lee = 0.5 + 0.5 * downwind(way).x;
+        let p = foot + way * (girth * 0.8 + (girth + 0.35 + 1.3 * lee * lee) * out);
+        let ragged = field(way * 1.9 + vec2(tree.seed as f32 * 3.1, 9.), 32);
+        let climb = 0.02 + 0.26 * ragged + 0.28 * lee;
+        let snow = terrain.height(p.x, p.y) + climb * (1. - out).max(0.).powf(1.8) - 0.03 * out;
+        vec3(p.x, snow, p.y)
+    };
+    let mut vertices = vec![];
+    for row in 0..ROWS {
+        for column in 0..COLUMNS {
+            let (row, column) = (row as f32, column as f32);
+            let p = at(row, column);
+            let around = at(row, column + 0.5) - at(row, column - 0.5);
+            let outward = at(row + 0.5, column) - at(row - 0.5, column);
+            let normal = around.cross(outward).normalize();
+            vertices.push(vertex(p, normal, terrain.cover(p.x, p.z), NO_TRAIL));
+        }
+    }
+    sheet(chunks, &vertices, COLUMNS);
 }
 
 const TEXELS: usize = 1024;
@@ -494,7 +592,7 @@ fn paint_slopes() -> Vec<u8> {
     let place = |i: usize| vec2((i % TEXELS) as f32, (i / TEXELS) as f32) * texel;
     let tiled = |p: Vec2, cells: i32, seed: u32| noise(p * (cells as f32 / TILE), cells, seed);
     let ripples = |p: Vec2| {
-        let wander = 2. * tiled(p, 3, 11) + 1.3 * tiled(p, 7, 12) + 0.35 * tiled(p, 19, 13);
+        let wander = 1.5 * tiled(p, 3, 11) + 1.2 * tiled(p, 7, 12) + 0.5 * tiled(p, 19, 13);
         let crest = |waves: f32, shift: f32| {
             let phase = (p.x * waves / TILE + wander * shift).rem_euclid(1.);
             // A long climb and a short lee face.
@@ -505,8 +603,8 @@ fn paint_slopes() -> Vec<u8> {
             }
         };
         let gathered = smoothstep(0.3, 0.7, tiled(p, 5, 14));
-        let broken = 0.3 + 0.7 * smoothstep(0.25, 0.65, tiled(p, 9, 15));
-        broken * (0.012 * crest(13., 1.) * gathered + 0.0085 * crest(19., 1.4) * (1. - gathered))
+        let broken = 0.5 + 0.5 * smoothstep(0.35, 0.65, tiled(p, 9, 15));
+        broken * (0.015 * crest(13., 1.) * gathered + 0.0105 * crest(19., 1.4) * (1. - gathered))
     };
     let grain = |p: Vec2| {
         0.0016 * tiled(p, 120, 16) + 0.0017 * tiled(p, 260, 17) + 0.0013 * tiled(p, 512, 18)
@@ -575,6 +673,12 @@ pub fn upload(trees: &[Tree], shadow: &Shadow) -> StaticGeometry {
     blanket(&terrain, &mut chunks);
     for stone in &stones {
         boulder(&terrain, stone, &mut chunks);
+    }
+    for tree in trees
+        .iter()
+        .filter(|tree| tree.bare() && (tree.foot - EYE).length() < 30.)
+    {
+        plaster(&terrain, tree, &mut chunks);
     }
     let glsl = |v: &[f32]| {
         let list: Vec<String> = v.iter().map(|x| format!("{x:?}")).collect();
@@ -720,6 +824,13 @@ mod tests {
     fn boulders_are_bedded_in_the_snow() {
         let (trees, stones) = (super::super::trees(), stones());
         let terrain = Terrain::new(&trees, &stones);
+        for i in 0..400 {
+            let z = 10. - i as f32 * 0.2;
+            for side in [-1.2, 0., 1.2] {
+                let p = vec2(stream(z) + side, z);
+                assert!(stones.iter().all(|stone| stone.bank(p, -1.) == -1.));
+            }
+        }
         let mut drawn = 0;
         for stone in &stones {
             let mut chunks = vec![];
@@ -733,12 +844,21 @@ mod tests {
                 .chunks(FLOATS)
                 .map(|v| (v[1], v[1] - terrain.height(v[0], v[2])))
                 .collect();
-            let middle = stone.middle().y;
+            let middle = stone.level;
             let hanging = clearance
                 .iter()
                 .filter(|(y, over)| *y < middle && *over > 0.);
             let below = clearance.iter().filter(|(y, _)| *y < middle).count();
             assert!(hanging.count() * 4 < below, "boulder {} hangs", stone.seed);
+            for i in 0..16 {
+                let edge = stone.at + Vec2::from_angle(i as f32 * TAU / 16.) * stone.radius * 0.9;
+                let banked = terrain.height(edge.x, edge.y) - middle;
+                assert!(
+                    banked > 0.3 * stone.radius,
+                    "boulder {} is bare",
+                    stone.seed
+                );
+            }
         }
         assert!(
             drawn * 6 > stones.len() * 5,

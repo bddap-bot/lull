@@ -147,6 +147,16 @@ impl Tree {
         }
     }
 
+    /// Radius of the trunk above the flare of its foot.
+    pub fn girth(&self) -> f32 {
+        0.05 + self.height * 0.0125
+    }
+
+    /// Whether its foot shows beneath the crown.
+    pub fn bare(&self) -> bool {
+        self.skirt > 0.2
+    }
+
     /// Crown radius at a height above the foot.
     fn crown(&self, y: f32) -> f32 {
         let t = (y / self.height - self.skirt) / (1. - self.skirt);
@@ -507,7 +517,7 @@ impl Grower<'_> {
     }
 
     fn trunk(&mut self, tree: &Tree, axis: &impl Fn(f32) -> Vec3, detail: &Detail) {
-        let girth = 0.05 + tree.height * 0.0125;
+        let girth = tree.girth();
         let open = self.light(tree, tree.foot + vec3(0., tree.height * 0.02, girth));
         let turn = tree.seed as f32;
         self.card(
