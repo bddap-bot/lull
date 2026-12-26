@@ -108,10 +108,10 @@ async fn main() {
     let mut mouse_previous = mouse_position();
     loop {
         show_mouse(!clean);
-        let t = (get_time() - began) as f32;
+        let t = get_time() - began;
         #[cfg(target_os = "linux")]
         if let Some(metrics) = &mut metrics {
-            metrics.begin(t);
+            metrics.begin(t as f32);
         }
         let pressed = get_last_key_pressed();
         if screensaver
@@ -272,7 +272,7 @@ async fn main() {
         }
         #[cfg(target_os = "linux")]
         if let Some(metrics) = &mut metrics {
-            metrics.end(t);
+            metrics.end(t as f32);
         }
         next_frame().await;
     }

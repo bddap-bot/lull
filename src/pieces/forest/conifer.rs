@@ -3,7 +3,7 @@ use super::{
     atlas::{self, Tile},
     Random, EYE, MOON, VIEW, WIND,
 };
-use crate::geometry::{Chunk, Look, Painting, Shadow, StaticGeometry, Texture};
+use crate::geometry::{Blend, Chunk, Drawing, Look, Painting, StaticGeometry, Texture};
 use macroquad::prelude::*;
 use miniquad::{TextureWrap, VertexAttribute, VertexFormat};
 use std::f32::consts::{PI, TAU};
@@ -707,7 +707,7 @@ const THINNING: f32 = 0.055;
 pub struct Stand {
     pub trees: StaticGeometry,
     /// Moonlight that reaches the ground through the crowns.
-    pub shadow: Shadow,
+    pub shadow: Drawing,
 }
 
 pub fn upload(trees: &[Tree], from_moon: Mat4) -> Stand {
@@ -741,7 +741,7 @@ pub fn upload(trees: &[Tree], from_moon: Mat4) -> Stand {
                 wrap: TextureWrap::Clamp,
             }),
         )],
-        cutout: true,
+        blend: Blend::Coverage,
     };
     let trees = StaticGeometry::upload(&look, grower.chunks);
     let shadow = trees.shadow(&look, include_str!("shadow.frag"), from_moon, 2048);

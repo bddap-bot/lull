@@ -1,6 +1,11 @@
 //! The lie of the snow: wind forms, drifts, boulders and the fine relief that lights them.
-use super::{conifer::Tree, ground, noise, stream, Random, EYE, MOON, WIND};
-use crate::geometry::{Chunk, Look, Painting, Shadow, StaticGeometry, Texture};
+use super::{
+    conifer::Tree,
+    field, glsl, ground, noise, smoothstep,
+    stream::{bed, course, drowned, edge, offshore, place, widening, WATER},
+    Random, EYE, MOON, WIND,
+};
+use crate::geometry::{sheet, Blend, Chunk, Drawing, Look, Painting, StaticGeometry, Texture};
 use macroquad::prelude::*;
 use miniquad::{TextureWrap, VertexAttribute, VertexFormat};
 use std::f32::consts::{PI, TAU};
@@ -20,17 +25,8 @@ pub fn from_moon() -> Mat4 {
     )
 }
 
-fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
-    let t = ((x - from) / (to - from)).clamp(0., 1.);
-    t * t * (3. - 2. * t)
-}
-
 fn bell(x: f32) -> f32 {
     (-x * x).exp()
-}
-
-fn field(p: Vec2, seed: u32) -> f32 {
-    noise(p, 4096, seed)
 }
 
 /// Downwind and along the crests.
@@ -39,12 +35,19 @@ fn downwind(p: Vec2) -> Vec2 {
     vec2(p.dot(wind), p.dot(wind.perp()))
 }
 
-struct Stone {
-    at: Vec2,
+pub struct Stone {
+    pub at: Vec2,
     /// Height of its middle.
-    level: f32,
-    radius: f32,
-    seed: u32,
+    pub level: f32,
+    pub radius: f32,
+    pub seed: u32,
+}
+
+/// Where a boulder lies, and what comes up around it.
+#[derive(Clone, Copy, PartialEq)]
+enum Setting {
+    Snow,
+    Water,
 }
 
 impl Stone {
@@ -62,6 +65,10 @@ impl Stone {
             seed,
         }
     }
+    /// Its shape is drawn first.
+    fn random(&self) -> Random {
+        Random::new(self.seed + 7300)
+    }
     /// Raises the snow around it to a ragged line on its sides, whichever way the ground falls.
     fn bank(&self, p: Vec2, snow: f32) -> f32 {
         let d = (p - self.at) / self.radius;
@@ -78,7 +85,7 @@ impl Stone {
         let climb = (usual + 0.18 * way.x + 0.24 * seen + 0.3 * ragged).clamp(0.6, 1.2);
         let line = self.level + self.radius * climb;
         // The water keeps the snow from closing over it.
-        let ashore = smoothstep(1.2, 1.6, (p.x - stream(p.y)).abs());
+        let ashore = smoothstep(0.02, 0.4, inland(p));
         // Steepest where it meets the stone; a level bank would look like a floor it stands on.
         // Downwind it trails off far.
         let trail = 0.42 + 0.75 * smoothstep(0.1, 1., way.x);
@@ -106,17 +113,23 @@ impl Stone {
     }
 }
 
-fn stones() -> Vec<Stone> {
+/// Distance from the lip of the bank, less than nothing over the water.
+fn inland(p: Vec2) -> f32 {
+    let across = offshore(p);
+    across.abs() - edge(p.y, across.signum()).lip
+}
+
+pub fn stones() -> Vec<Stone> {
     let mut strewn: Vec<Stone> = (0..80u32)
         .map(|i| {
             let mut random = Random::new(i + 9100);
             let z = 10.5 - random.range(0., 1.).powf(1.3) * 78.;
             let side = if i % 2 == 0 { -1. } else { 1. };
-            let inland = 2.25 * random.range(0., 1.).powi(2);
+            let back = 2.25 * random.range(0., 1.).powi(2);
             let radius = 0.34 + 0.44 * random.range(0., 1.).powi(3);
             // Back from the water, where snow can lie all round it.
-            let away = 1.7 + 2.8 * radius + inland;
-            Stone::new(vec2(stream(z) + side * away, z), radius, i)
+            let away = 1.7 + 2.8 * radius + back;
+            Stone::new(place(side * away, z), radius, i)
         })
         // Looked down on from close by, a bank shows no height and the stone seems laid on the snow.
         .filter(|stone| stone.at.distance(vec2(EYE.x, EYE.z)) > 9.)
@@ -227,13 +240,13 @@ struct Cover {
     bare: f32,
 }
 
-struct Terrain<'a> {
+pub struct Terrain<'a> {
     trees: &'a [Tree],
     stones: &'a [Stone],
     obstacles: Vec<Obstacle>,
 }
 impl<'a> Terrain<'a> {
-    fn new(trees: &'a [Tree], stones: &'a [Stone]) -> Self {
+    pub fn new(trees: &'a [Tree], stones: &'a [Stone]) -> Self {
         let obstacles = trees.iter().map(Obstacle::tree);
         Self {
             trees,
@@ -245,7 +258,7 @@ impl<'a> Terrain<'a> {
     }
     /// The water's edge keeps its own line.
     fn bank(x: f32, z: f32) -> f32 {
-        smoothstep(1.2, 3., (x - stream(z)).abs())
+        smoothstep(0., 1.7, inland(vec2(x, z)))
     }
     /// Open snow, shaped by the wind alone.
     fn open(x: f32, z: f32) -> f32 {
@@ -267,9 +280,11 @@ impl<'a> Terrain<'a> {
         // Too small for the coarse mesh far off, where it would only shimmer.
         let near = 1. - smoothstep(9., 26., (p - vec2(EYE.x, EYE.z)).length());
         let hummock = 0.11 * near * (drifted(w.x / 0.4 + bend * 2., w.y / 0.8, 7) - 0.5);
-        ground(x, z) + bank * (blown + hummock)
+        // The snow at the lip is deeper in some places than others.
+        let lip = 0.24 * (field(p / 1.7, 8) - 0.5) * (1. - bank);
+        ground(x, z) + bank * (blown + hummock) + lip
     }
-    fn height(&self, x: f32, z: f32) -> f32 {
+    pub fn height(&self, x: f32, z: f32) -> f32 {
         let p = vec2(x, z);
         let bank = Self::bank(x, z);
         let drifts: f32 = self.obstacles.iter().map(|o| o.relief(p)).sum();
@@ -350,35 +365,6 @@ const NO_TRAIL: [f32; 4] = [0., 9., 0., 0.];
 
 const FLOATS: usize = 14;
 
-/// A sheet of vertices, `columns` of them to a row, cut into chunks that share a row.
-fn sheet(chunks: &mut Vec<Chunk>, vertices: &[[f32; FLOATS]], columns: usize) {
-    let rows = vertices.len() / columns;
-    let per = (u16::MAX as usize / columns - 1).min(rows - 1);
-    for start in (0..rows - 1).step_by(per) {
-        let end = (start + per).min(rows - 1);
-        let count = (end - start + 1) * columns;
-        if chunks
-            .last()
-            .is_none_or(|c| c.vertices.len() / FLOATS + count > u16::MAX as usize)
-        {
-            chunks.push(Chunk::default());
-        }
-        let chunk = chunks.last_mut().unwrap();
-        let first = chunk.vertices.len() / FLOATS;
-        let part = &vertices[start * columns..(end + 1) * columns];
-        chunk.vertices.extend(part.iter().flatten());
-        for row in 0..end - start {
-            for column in 0..columns - 1 {
-                let a = (first + row * columns + column) as u16;
-                let below = a + columns as u16;
-                chunk
-                    .indices
-                    .extend([a, a + 1, below, a + 1, below + 1, below]);
-            }
-        }
-    }
-}
-
 fn vertex(p: Vec3, normal: Vec3, cover: Cover, trail: [f32; 4]) -> [f32; FLOATS] {
     let [e, f, g, h] = trail;
     [
@@ -399,33 +385,157 @@ fn vertex(p: Vec3, normal: Vec3, cover: Cover, trail: [f32; 4]) -> [f32; FLOATS]
     ]
 }
 
-/// The ground, as rows across the view whose spacing grows with distance.
-fn blanket(terrain: &Terrain, chunks: &mut Vec<Chunk>) {
-    const COLUMNS: usize = 281;
-    let mut points = vec![];
-    let mut far = 1.2;
-    while far < 128. {
-        let z = EYE.z - far;
-        let wide = 2.1 * far + 6.;
-        for column in 0..COLUMNS {
-            let s = column as f32 / (COLUMNS - 1) as f32 * 2. - 1.;
-            // Columns follow the stream, so that its edge runs along them.
-            let x = stream(z) + wide * (0.42 * s + 0.58 * s * s * s);
-            points.push(vec3(x, terrain.height(x, z), z));
+/// How far the ground reaches from the eye.
+pub const DEPTH: f32 = 128.;
+
+/// Where the rows of the ground run across the view, further apart with distance.
+pub fn rows() -> impl Iterator<Item = f32> {
+    std::iter::successors(Some(1.2f32), |far| Some(far * 1.0135))
+        .take_while(|far| *far < DEPTH)
+        .map(|far| EYE.z - far)
+}
+
+/// Columns on open snow and beneath the water, and points on the fold of a bank.
+const LAND: usize = 128;
+const BED: usize = 11;
+const FOLD: usize = 12;
+const COLUMNS: usize = 2 * (LAND + FOLD) + BED;
+
+/// The snow of one bank from its shoulder, over the lip and back beneath it, to the bed: distance
+/// from the middle of the stream, height, how much light reaches it, and how much is bare earth.
+fn fold(terrain: &Terrain, z: f32, side: f32) -> [[f32; 4]; FOLD] {
+    let edge = edge(z, side);
+    let snow = |out: f32| terrain.height(place(side * (edge.lip + out), z).x, z);
+    let (lip, under) = (edge.lip, edge.under);
+    let top = snow(0.);
+    let sole = top - edge.thick;
+    let back = lip + under;
+    let foot = back - 0.12;
+    let cut = [
+        [lip + 0.25, snow(0.25), 1., 0.],
+        [lip + 0.14, snow(0.14) - 0.012, 1., 0.],
+        [lip + 0.06, snow(0.06) - 0.035, 1., 0.],
+        [lip + 0.015, top - 0.08, 1., 0.],
+        [lip, top - 0.55 * edge.thick, 1.6, 0.],
+        [lip + 0.012, top - 0.82 * edge.thick, 1.7, 0.],
+        [lip + 0.2 * under, sole, 0.8, 0.],
+        [lip + 0.6 * under, sole + 0.02, 0.25, 0.1],
+        [back, (sole + WATER) * 0.5, 0.16, 0.8],
+        [back + 0.015, WATER + 0.01, 0.14, 1.],
+        [back - 0.04, WATER - 0.07, 0.3, 1.],
+        [foot, bed(side * foot, z), 0.6, 1.],
+    ];
+    // Where the lip has fallen, a lumpy slope of its snow.
+    std::array::from_fn(|i| {
+        let held = cut[i];
+        let down = i as f32 / (FOLD - 1) as f32;
+        let out = 0.25 - 0.66 * down;
+        let lump = field(vec2(z / 0.3, down * 3.4 + side * 9.), 55) - 0.5;
+        let fall = snow(out.max(0.)) * (1. - down) + (WATER - 0.2) * down;
+        let sag = 0.10 * (down * TAU).sin() + 0.2 * lump * (down * PI).sin();
+        let y = fall + sag;
+        let wet = 1. - smoothstep(WATER - 0.1, WATER, y);
+        let fallen = [lip + out, y, 1. - 0.5 * wet, wet];
+        // Fallen snow covers the earth first.
+        let mix = |k: usize| {
+            if k == 3 {
+                edge.slumped.sqrt()
+            } else {
+                edge.slumped
+            }
+        };
+        std::array::from_fn(|k| held[k] + (fallen[k] - held[k]) * mix(k))
+    })
+}
+
+/// Icicles in clusters along the lips of the banks.
+fn icicles(terrain: &Terrain, chunks: &mut Vec<Chunk>) {
+    const SIDES: usize = 6;
+    for i in 0..700u32 {
+        let mut random = Random::new(i + 8800);
+        let z = 11. - 40. * random.range(0., 1.).powf(1.6);
+        let side = if i % 2 == 0 { -1. } else { 1. };
+        let edge = edge(z, side);
+        let cluster = field(vec2(z / 0.45, side * 9. + 30.), 56);
+        if edge.slumped > 0.05 || cluster < 0.5 {
+            continue;
         }
-        far *= 1.0135;
+        let across = side * (edge.lip + edge.under * random.range(0.02, 0.3));
+        let at = |across: f32| place(across, z).x;
+        let root = terrain.height(at(side * edge.lip), z) - edge.thick + 0.02;
+        let length = ((cluster - 0.42) * random.range(0.15, 0.9)).min(root - WATER - 0.03);
+        let girth = 0.007 + 0.035 * length;
+        let open = terrain.cover(at(across), z).open * 1.6;
+        let vertices: Vec<_> = [(0., 1.), (0.4, 0.55), (1., 0.05)]
+            .into_iter()
+            .flat_map(|(down, thick)| {
+                (0..=SIDES).map(move |k| (down, thick, k as f32 / SIDES as f32 * TAU))
+            })
+            .map(|(down, thick, turn)| {
+                let way = Vec2::from_angle(turn);
+                let p = vec3(
+                    at(across) + way.x * girth * thick,
+                    root - length * down,
+                    z + way.y * girth * thick,
+                );
+                let cover = Cover {
+                    rippled: 0.,
+                    pocked: 0.,
+                    open,
+                    bare: 0.,
+                };
+                vertex(p, vec3(way.x, 0.15, way.y).normalize(), cover, NO_TRAIL)
+            })
+            .collect();
+        sheet(chunks, &vertices, SIDES + 1);
+    }
+}
+
+/// The ground, as rows across the view that follow the stream.
+fn blanket(terrain: &Terrain, chunks: &mut Vec<Chunk>) {
+    let mut points = vec![];
+    for z in rows() {
+        let wide = 2.1 * (EYE.z - z) + 6.;
+        let (middle, stretch) = (course(z), widening(z));
+        let banks = [-1., 1.].map(|side| fold(terrain, z, side));
+        let bank = |side: usize| {
+            let sign = side as f32 * 2. - 1.;
+            let shoulder = banks[side][0][0];
+            let open = (1..=LAND).rev().map(move |i| {
+                let s = i as f32 / LAND as f32;
+                let out = shoulder * stretch + wide * (0.42 * s + 0.58 * s * s * s);
+                let x = middle + sign * out;
+                (vec3(x, terrain.height(x, z), z), 1., 0.)
+            });
+            let folded = banks[side].iter().map(move |[out, y, light, bare]| {
+                (vec3(middle + sign * out * stretch, *y, z), *light, *bare)
+            });
+            open.chain(folded)
+        };
+        let feet = [-banks[0][FOLD - 1][0], banks[1][FOLD - 1][0]];
+        let beds = (1..=BED).map(|i| {
+            let across = feet[0] + (feet[1] - feet[0]) * i as f32 / (BED + 1) as f32;
+            let p = vec3(middle + across * stretch, bed(across, z), z);
+            (p, 0.6, 1.)
+        });
+        points.extend(bank(0).chain(beds));
+        let right: Vec<_> = bank(1).collect();
+        points.extend(right.into_iter().rev());
     }
     let rows = points.len() / COLUMNS;
     let vertices: Vec<_> = points
         .iter()
         .enumerate()
-        .map(|(i, p)| {
+        .map(|(i, (p, light, bare))| {
             let (row, column) = (i / COLUMNS, i % COLUMNS);
-            let at = |r: usize, c: usize| points[r * COLUMNS + c];
+            let at = |r: usize, c: usize| points[r * COLUMNS + c].0;
             let across = at(row, (column + 1).min(COLUMNS - 1)) - at(row, column.saturating_sub(1));
             let along = at((row + 1).min(rows - 1), column) - at(row.saturating_sub(1), column);
             let normal = across.cross(along).normalize();
-            vertex(*p, normal, terrain.cover(p.x, p.z), trail(vec2(p.x, p.z)))
+            let mut cover = terrain.cover(p.x, p.z);
+            cover.open *= light;
+            cover.bare = *bare;
+            vertex(*p, normal, cover, trail(vec2(p.x, p.z)))
         })
         .collect();
     sheet(chunks, &vertices, COLUMNS);
@@ -434,39 +544,96 @@ fn blanket(terrain: &Terrain, chunks: &mut Vec<Chunk>) {
 /// How far below level snow the middle of a boulder lies, in radii.
 const SUNK: f32 = 0.42;
 
-/// A boulder broken along a few planes, sunk in the snow and capped with it.
-fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
-    let mut random = Random::new(stone.seed + 7300);
-    let planes: Vec<(Vec3, f32)> = (0..11)
-        .map(|_| {
-            let y: f32 = random.range(-0.7, 1.);
-            let turn = random.range(0., TAU);
-            let level = (1. - y * y).max(0.).sqrt();
-            let face = vec3(level * turn.cos(), y, level * turn.sin());
-            (face, random.range(0.72, 1.))
-        })
-        .collect();
-    let r = stone.radius;
-    let stretch = Vec2::from_angle(random.range(0., TAU));
-    let long = random.range(1., 1.12);
-    let squat = random.range(0.7, 1.);
-    let bare = |n: Vec3| {
-        let cut: f32 = planes
+fn sphere(u: f32, v: f32) -> Vec3 {
+    let (turn, fall) = (u * TAU, v * PI);
+    vec3(fall.sin() * turn.cos(), fall.cos(), fall.sin() * turn.sin())
+}
+
+/// Stone broken along a few planes.
+struct Shape {
+    planes: Vec<(Vec3, f32)>,
+    radius: f32,
+    stretch: Vec2,
+    long: f32,
+    squat: f32,
+}
+impl Shape {
+    fn new(radius: f32, random: &mut Random) -> Self {
+        let planes = (0..11)
+            .map(|_| {
+                let y: f32 = random.range(-0.7, 1.);
+                let turn = random.range(0., TAU);
+                let level = (1. - y * y).max(0.).sqrt();
+                let face = vec3(level * turn.cos(), y, level * turn.sin());
+                (face, random.range(0.72, 1.))
+            })
+            .collect();
+        Self {
+            planes,
+            radius,
+            stretch: Vec2::from_angle(random.range(0., TAU)),
+            long: random.range(1., 1.12),
+            squat: random.range(0.7, 1.),
+        }
+    }
+    fn broken(&self, n: Vec3) -> Vec3 {
+        let cut: f32 = self
+            .planes
             .iter()
             .map(|(face, d)| (n.dot(*face).max(0.) / d).powi(9))
             .sum::<f32>()
             .powf(1. / 9.);
         let rough = 0.05 * (n.x * 9. + n.y * 7.).sin() * (n.z * 11. - n.y * 5.).sin();
-        n * (r * (1. / cut.max(0.75) + rough))
+        n * (self.radius * (1. / cut.max(0.75) + rough))
+    }
+    /// Lying as it came to rest.
+    fn settled(&self, n: Vec3) -> Vec3 {
+        let p = self.broken(n);
+        let level = vec2(p.x, p.z);
+        let level = level + self.stretch * (level.dot(self.stretch) * (self.long - 1.));
+        vec3(level.x, p.y * self.squat, level.y)
+    }
+}
+
+/// How far a stone reaches at a height, in evenly spaced directions.
+pub fn outline<const N: usize>(stone: &Stone, height: f32) -> [f32; N] {
+    let shape = Shape::new(stone.radius, &mut stone.random());
+    std::array::from_fn(|i| {
+        let u = i as f32 / N as f32;
+        // Settling hardly turns a point about the middle, so one meridian stays one direction.
+        (1..40)
+            .map(|row| shape.settled(sphere(u, row as f32 / 40.)))
+            .find(|p| stone.level + p.y < height)
+            .map_or(stone.radius, |p| vec2(p.x, p.z).length())
+    })
+}
+
+/// The lowest and highest that a stone reaches.
+#[cfg(test)]
+pub fn extent(stone: &Stone) -> (f32, f32) {
+    let shape = Shape::new(stone.radius, &mut stone.random());
+    let [low, high] = [1., 0.].map(|v| stone.level + shape.settled(sphere(0., v)).y);
+    (low, high)
+}
+
+/// A boulder, sunk in the snow and capped with it.
+fn boulder(terrain: &Terrain, stone: &Stone, setting: Setting, chunks: &mut Vec<Chunk>) {
+    let wet = setting == Setting::Water;
+    let level = |p: Vec3| {
+        if wet {
+            bed(offshore(vec2(p.x, p.z)), p.z)
+        } else {
+            terrain.height(p.x, p.z)
+        }
     };
+    let mut random = stone.random();
+    let shape = Shape::new(stone.radius, &mut random);
+    let r = stone.radius;
     let depth = random.range(0.28, 0.42) * r;
+    let ledge = if wet { 0.6 } else { 0.76 };
     let lean = -vec2(WIND.x, WIND.z) * 0.18;
     let phase = random.range(0., TAU);
     let e = 0.06;
-    let at = |u: f32, v: f32| {
-        let (turn, fall) = (u * TAU, v * PI);
-        vec3(fall.sin() * turn.cos(), fall.cos(), fall.sin() * turn.sin())
-    };
     let normal = |shape: &dyn Fn(f32, f32) -> Vec3, u: f32, v: f32| {
         let v = v.clamp(0.02, 0.98);
         let around = shape(u + e, v) - shape(u - e, v);
@@ -475,10 +642,10 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
     };
     let lodged = |u: f32, v: f32| {
         // Leaning toward the rounded shape keeps small ledges on its sides bare.
-        let n = normal(&|u, v| bare(at(u, v)), u, v);
-        let n = (n + 0.9 * at(u, v)).normalize_or_zero();
+        let n = normal(&|u, v| shape.broken(sphere(u, v)), u, v);
+        let n = (n + 0.9 * sphere(u, v)).normalize_or_zero();
         let ragged = 0.1 * (u * TAU * 2. + phase).sin() + 0.03 * (u * TAU * 5. + phase * 3.).sin();
-        smoothstep(0.76, 0.98, n.y + lean.dot(vec2(n.x, n.z)) + ragged)
+        smoothstep(ledge, ledge + 0.22, n.y + lean.dot(vec2(n.x, n.z)) + ragged)
     };
     // Averaged, since a cap is thicker than the ledges it hides.
     let snowed = |u: f32, v: f32| {
@@ -491,13 +658,10 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
     };
     let middle = vec3(stone.at.x, stone.level, stone.at.y);
     let whole = |u: f32, v: f32| {
-        let p = bare(at(u, v));
-        let level = vec2(p.x, p.z);
-        let level = level + stretch * (level.dot(stretch) * (long - 1.));
-        let p = vec3(level.x, p.y * squat, level.y);
+        let p = shape.settled(sphere(u, v));
         // Snow rounds off what it covers.
         let snow = snowed(u, v);
-        let round = r * vec3(at(u, v).x, at(u, v).y * squat, at(u, v).z);
+        let round = r * vec3(sphere(u, v).x, sphere(u, v).y * shape.squat, sphere(u, v).z);
         middle + p.lerp(round, 0.6 * snow) + Vec3::Y * (depth * snow)
     };
     let far = vec2(stone.at.x - EYE.x, stone.at.y - EYE.z).length();
@@ -514,7 +678,7 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
         for column in 0..columns {
             let u = column as f32 / (columns - 1) as f32;
             let p = whole(u, v);
-            let buried = p.y - terrain.height(p.x, p.z);
+            let buried = p.y - level(p);
             seen |= buried > 0.1 * r;
             let dark = smoothstep(-0.05, 0.6 * r, buried);
             let ragged = 0.06 * (u * TAU * 3. + phase).sin() + 0.05 * (u * TAU * 7. - phase).sin();
@@ -522,7 +686,7 @@ fn boulder(terrain: &Terrain, stone: &Stone, chunks: &mut Vec<Chunk>) {
             let bare = clear * (2. - snowed(u, v)) - 1.;
             let snowy = 1. - bare.max(0.);
             let (mut normal, mut open) = (normal(&whole, u, v), 0.85 + 0.15 * dark);
-            if bare < 0. && buried > -0.3 * r {
+            if !wet && bare < 0. && buried > -0.3 * r {
                 // Lit as the bank it leaves, so that no edge shows there.
                 let out = vec2(p.x, p.z) - stone.at;
                 let beside = stone.at + out.clamp_length_min(1.3 * r);
@@ -666,33 +830,39 @@ fn paint_slopes() -> Vec<u8> {
     texels
 }
 
-pub fn upload(trees: &[Tree], shadow: &Shadow) -> StaticGeometry {
-    let stones = stones();
-    let terrain = Terrain::new(trees, &stones);
+/// What the shaders of the ground and the water share.
+pub fn constants() -> String {
+    format!(
+        "#version 100\nprecision highp float;\n\
+         const mat4 FROM_MOON=mat4({});\nconst vec3 MOON=vec3({});\n\
+         const vec2 WIND=vec2({});\nconst float TILE={TILE:?};\nconst float WATER={WATER:?};\n\
+         const vec3 HAZE=vec3(0.078,0.125,0.19);\n\
+         float haze(float z){{return 1.0-exp(-pow(abs(z-12.0)/64.0,2.0));}}\n\
+         float hash(vec2 p){{return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}}\n",
+        glsl(&from_moon().to_cols_array()),
+        glsl(&MOON.to_array()),
+        glsl(&[WIND.x, WIND.z]),
+    )
+}
+
+pub fn upload(terrain: &Terrain, rocks: &[Stone], shadow: &Drawing) -> StaticGeometry {
     let mut chunks = vec![];
-    blanket(&terrain, &mut chunks);
-    for stone in &stones {
-        boulder(&terrain, stone, &mut chunks);
+    blanket(terrain, &mut chunks);
+    icicles(terrain, &mut chunks);
+    for stone in terrain.stones {
+        boulder(terrain, stone, Setting::Snow, &mut chunks);
     }
-    for tree in trees
+    for rock in rocks.iter().chain(&drowned(rocks)) {
+        boulder(terrain, rock, Setting::Water, &mut chunks);
+    }
+    for tree in terrain
+        .trees
         .iter()
         .filter(|tree| tree.bare() && (tree.foot - EYE).length() < 30.)
     {
-        plaster(&terrain, tree, &mut chunks);
+        plaster(terrain, tree, &mut chunks);
     }
-    let glsl = |v: &[f32]| {
-        let list: Vec<String> = v.iter().map(|x| format!("{x:?}")).collect();
-        list.join(",")
-    };
-    let constants = format!(
-        "#version 100\nprecision highp float;\n\
-         const mat4 FROM_MOON=mat4({});\nconst vec3 MOON=vec3({});\nconst vec3 EYE=vec3({});\n\
-         const vec2 WIND=vec2({});\nconst float TILE={TILE:?};\n",
-        glsl(&from_moon().to_cols_array()),
-        glsl(&MOON.to_array()),
-        glsl(&EYE.to_array()),
-        glsl(&[WIND.x, WIND.z]),
-    );
+    let constants = constants();
     StaticGeometry::upload(
         &Look {
             vertex: &(constants.clone() + include_str!("snow.vert")),
@@ -712,9 +882,9 @@ pub fn upload(trees: &[Tree], shadow: &Shadow) -> StaticGeometry {
                         wrap: TextureWrap::Repeat,
                     }),
                 ),
-                ("Shadow", Texture::Projected(shadow)),
+                ("Shadow", Texture::Drawn(shadow)),
             ],
-            cutout: false,
+            blend: Blend::Opaque,
         },
         chunks,
     )
@@ -802,8 +972,12 @@ mod tests {
             };
             for corners in chunk.indices.as_chunks::<3>().0 {
                 let [(a, up), (b, _), (c, _)] = corners.map(point);
+                // The banks fold under.
+                if [a, b, c].iter().any(|p| inland(vec2(p.x, p.z)) < 0.6) {
+                    continue;
+                }
                 let normal = (b - a).cross(c - a);
-                assert!(up > 0. && normal.y > 0.);
+                assert!(up > 0. && normal.y > 0., "{a} {b} {c} {up}");
                 assert!(
                     (b - a).length() < 16. && (c - a).length() < 16.,
                     "{a} {b} {c}"
@@ -821,20 +995,39 @@ mod tests {
     }
 
     #[test]
+    fn most_banks_are_undercut() {
+        let (trees, stones) = (super::super::trees(), stones());
+        let terrain = Terrain::new(&trees, &stones);
+        let mut hollow = 0;
+        for i in 0..200 {
+            let (z, side) = (11. - (i / 2) as f32 * 0.25, [-1., 1.][i % 2]);
+            let bank = fold(&terrain, z, side);
+            let lip = bank[4][0];
+            // Open air beneath the snow, over the water.
+            let beneath = bank
+                .iter()
+                .any(|p| p[0] > lip + 0.08 && p[1] < bank[4][1] - 0.02 && p[1] > WATER);
+            hollow += usize::from(beneath);
+            assert!(bank[0][1] > WATER + 0.1, "{z} {side}");
+        }
+        assert!(hollow > 120, "{hollow} of 200");
+    }
+
+    #[test]
     fn boulders_are_bedded_in_the_snow() {
         let (trees, stones) = (super::super::trees(), stones());
         let terrain = Terrain::new(&trees, &stones);
         for i in 0..400 {
             let z = 10. - i as f32 * 0.2;
-            for side in [-1.2, 0., 1.2] {
-                let p = vec2(stream(z) + side, z);
+            for side in [-0.85, 0., 0.85] {
+                let p = place(side, z);
                 assert!(stones.iter().all(|stone| stone.bank(p, -1.) == -1.));
             }
         }
         let mut drawn = 0;
         for stone in &stones {
             let mut chunks = vec![];
-            boulder(&terrain, stone, &mut chunks);
+            boulder(&terrain, stone, Setting::Snow, &mut chunks);
             let Some(chunk) = chunks.first() else {
                 continue;
             };

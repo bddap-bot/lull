@@ -1,4 +1,4 @@
-use crate::geometry::StaticGeometry;
+use crate::geometry::{Drawing, StaticGeometry, View};
 use conifer::{Stand, Tree};
 use macroquad::prelude::*;
 use std::f32::consts::TAU;
@@ -6,6 +6,7 @@ use std::f32::consts::TAU;
 mod atlas;
 mod conifer;
 mod snow;
+mod stream;
 
 /// Toward the moon. The sky shows it lower than this, or it would hang above the view.
 const MOON: Vec3 = Vec3::new(0.299, 0.717, -0.629);
@@ -19,9 +20,10 @@ const VIEW: f32 = 1.38;
 pub struct Forest {
     ground: StaticGeometry,
     conifers: Stand,
+    water: StaticGeometry,
+    /// Sampled by the water for as long as it is drawn.
+    _mirror: Drawing,
     sky: Material,
-    water: Material,
-    water_mesh: Mesh,
 }
 
 fn hash(n: u32) -> f32 {
@@ -51,6 +53,21 @@ fn noise(p: Vec2, period: i32, seed: u32) -> f32 {
     top + (bottom - top) * f.y
 }
 
+fn smoothstep(from: f32, to: f32, x: f32) -> f32 {
+    let t = ((x - from) / (to - from)).clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+fn field(p: Vec2, seed: u32) -> f32 {
+    noise(p, 4096, seed)
+}
+
+/// Numbers as a shader writes them.
+fn glsl(v: &[f32]) -> String {
+    let list: Vec<String> = v.iter().map(|x| format!("{x:?}")).collect();
+    list.join(",")
+}
+
 /// A repeatable stream of random numbers.
 struct Random(u32);
 impl Random {
@@ -66,25 +83,28 @@ impl Random {
     }
 }
 
-pub fn stream(z: f32) -> f32 {
-    2.4 * (z * 0.085).sin() + 1.1 * (z * 0.19).sin()
-}
-
 fn ground(x: f32, z: f32) -> f32 {
-    let d = (x - stream(z)).abs();
     let hills = 1.15 * (x * 0.19 + z * 0.11).sin()
         + 0.65 * (z * 0.27 - x * 0.09).cos()
         + 0.18 * (x * 0.73 + z * 0.32).sin();
     // Hollows level out gently, since a fall away from the eye is seen edge on.
     let above = 0.45 + hills;
     let rise = 1.2 + 0.5 * (above + (above * above + 0.3).sqrt());
-    -0.34 + (1.0 - (-((d / 3.0).powi(2))).exp()) * rise + (d * 0.025).min(1.4)
+    let d = stream::offshore(vec2(x, z)).abs();
+    let ashore = (d - 1.3).max(0.) / 2.6;
+    0.34 + (1. - (-ashore * ashore).exp()) * (rise - 0.68) + (d * 0.025).min(1.4)
+}
+
+/// Toward the moon where the sky's shader hangs it, in a view of some width to its height.
+fn moon(aspect: f32) -> Vec3 {
+    let height = (VIEW / 2.).tan();
+    vec3(0.32 * height * aspect, 0.54 * height, -1.).normalize()
 }
 
 fn trees() -> Vec<Tree> {
     let place = |i: u32, z: f32, spread: f32, height: f32| {
         let x = (hash(i * 9 + 2) - 0.5) * spread;
-        let blocked = (x - stream(z)).abs() < 4.4 || (z > 0. && x.abs() < 7.);
+        let blocked = stream::offshore(vec2(x, z)).abs() < 4.4 || (z > 0. && x.abs() < 7.);
         (!blocked).then(|| Tree::new(i, vec3(x, ground(x, z), z), height))
     };
     let grown = (0..235u32).filter_map(|i| {
@@ -190,7 +210,11 @@ impl Forest {
     pub fn new() -> Self {
         let trees = trees();
         let conifers = conifer::upload(&trees, snow::from_moon());
-        let ground = snow::upload(&trees, &conifers.shadow);
+        let (stones, rocks) = (snow::stones(), stream::rocks());
+        let terrain = snow::Terrain::new(&trees, &stones);
+        let ground = snow::upload(&terrain, &rocks, &conifers.shadow);
+        let mirror = stream::mirror(&[&conifers.trees, &ground]);
+        let water = stream::upload(&terrain, &rocks, &conifers.shadow, &mirror);
         let sky = load_material(
             ShaderSource::Glsl {
                 vertex: include_str!("../../web/screen.vert"),
@@ -205,49 +229,17 @@ impl Forest {
             },
         )
         .unwrap();
-        let water = load_material(
-            ShaderSource::Glsl {
-                vertex: include_str!("../../web/water.vert"),
-                fragment: include_str!("../../web/water.frag"),
-            },
-            MaterialParams {
-                pipeline_params: miniquad::PipelineParams {
-                    depth_test: miniquad::Comparison::LessOrEqual,
-                    depth_write: true,
-                    ..Default::default()
-                },
-                uniforms: vec![UniformDesc::new("Time", UniformType::Float1)],
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let mut water_mesh = Mesh {
-            vertices: vec![],
-            indices: vec![],
-            texture: None,
-        };
-        for z in -112..20 {
-            let z = z as f32;
-            let n = water_mesh.vertices.len() as u16;
-            for (x, zz) in [(-2.3, z), (2.3, z), (-2.3, z + 1.), (2.3, z + 1.)] {
-                water_mesh
-                    .vertices
-                    .push(Vertex::new(stream(zz) + x, -0.04, zz, x, zz, WHITE));
-            }
-            water_mesh
-                .indices
-                .extend([n, n + 1, n + 2, n + 1, n + 3, n + 2]);
-        }
         Self {
             ground,
             conifers,
-            sky,
             water,
-            water_mesh,
+            _mirror: mirror,
+            sky,
         }
     }
 
-    pub fn draw(&self, t: f32) {
+    pub fn draw(&self, seconds: f64) {
+        let t = seconds as f32;
         clear_background(Color::new(0.04, 0.07, 0.12, 1.));
         self.sky.set_uniform("Time", t);
         self.sky.set_uniform(
@@ -267,12 +259,15 @@ impl Forest {
             ..Default::default()
         };
         set_camera(&camera);
-        let matrix = macroquad::camera::Camera::matrix(&camera);
-        self.conifers.trees.draw(matrix);
-        self.ground.draw(matrix);
-        self.water.set_uniform("Time", t);
-        gl_use_material(&self.water);
-        draw_mesh(&self.water_mesh);
+        let view = View {
+            matrix: macroquad::camera::Camera::matrix(&camera),
+            eye: camera.position,
+            time: (seconds % 3600.) as f32,
+            moon: moon(screen_width() / screen_height()),
+        };
+        self.conifers.trees.draw(&view);
+        self.ground.draw(&view);
+        self.water.draw(&view);
         gl_use_default_material();
         if let Some(progress) = lull::elk_progress(t) {
             self.elk(progress, t);
@@ -297,7 +292,9 @@ impl Forest {
     fn elk(&self, p: f32, t: f32) {
         let x = -7. + 14. * p;
         let z = -37.;
-        let y = ground(x, z).max(0.0);
+        // It wades where it crosses the stream.
+        let wading = 1. - smoothstep(1., 2.4, stream::offshore(vec2(x, z)).abs());
+        let y = ground(x, z) * (1. - wading) + (stream::WATER - 0.12) * wading;
         let col = Color::new(0.075, 0.11, 0.15, 1.);
         let mut animal = Builder::new();
         let fur = vec3(0.045, 0.055, 0.065);

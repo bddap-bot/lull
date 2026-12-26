@@ -1,5 +1,6 @@
 uniform sampler2D Relief;
 uniform sampler2D Shadow;
+uniform vec4 Eye;
 varying vec3 world;
 varying vec3 up;
 // How rippled, how pocked, how much sky and moon a neighbour leaves, and bare stone at one, or snow blown
@@ -8,7 +9,6 @@ varying vec4 kind;
 // Along and beside the hare's trail, and the way it leads.
 varying vec4 path;
 varying vec2 moonward;
-float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 // Slope and depth of one paw print, its size given as the inverse of its half length and width.
 vec3 paw(vec2 at,vec2 size){
  vec2 q=at*size;
@@ -16,7 +16,7 @@ vec3 paw(vec2 at,vec2 size){
  return vec3(q*size*dent*0.06,dent);
 }
 void main(){
- vec3 toEye=EYE-world;
+ vec3 toEye=Eye.xyz-world;
  float far=length(toEye);
  toEye/=far;
  vec3 face=normalize(up);
@@ -90,13 +90,32 @@ void main(){
  vec2 spot=fract(world.xz*85.0)-0.5;
  float tilt=0.5+0.5*sin(hash(cell+7.0)*60.0+dot(toEye.xz,vec2(190.0,240.0)));
  float glint=step(0.994,pick)*pow(tilt,14.0)*max(0.0,1.0-dot(spot,spot)*4.5);
- snow+=vec3(0.42,0.46,0.48)*glint*moon*(1.0-smoothstep(6.0,26.0,far));
+ snow+=vec3(0.42,0.46,0.48)*glint*moon*step(0.6,face.y)*(1.0-smoothstep(6.0,26.0,far));
 
  float grit=rough.z+rough.w;
- vec3 stone=(vec3(0.140,0.185,0.240)*open+vec3(0.150,0.155,0.155)*moon*(0.25*sheen+facing))*max(1.0+0.8*grit,0.55);
+ vec3 stone=(vec3(0.125,0.187,0.255)*open+vec3(0.135,0.152,0.165)*moon*(0.25*sheen+facing))*max(1.0+0.8*grit,0.55);
  float dusted=smoothstep(0.10,0.45,texture2D(Relief,vec2(world.x-world.z,world.y*0.6)/(TILE*2.6)).b*2.0-1.0+0.25*grit);
  float bare=max(kind.w,0.0);
+ if(world.y<WATER+0.2){
+  // Cobbles on the bed, and rock darkened by the water that laps it.
+  vec2 place=world.xz*7.5;
+  float first=9.0,second=9.0,tone=0.0;
+  for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
+   vec2 cell=floor(place)+vec2(float(i),float(j));
+   float grade=hash(cell+4.0);
+   vec2 d=cell+0.5+0.85*(vec2(hash(cell),hash(cell+9.0))-0.5)-place;
+   float reach=length(d)/(0.55+0.75*grade);
+   if(reach<first){second=first;first=reach;tone=hash(cell+2.0);}else second=min(second,reach);
+  }
+  float cobble=smoothstep(0.0,0.30,second-first)*(1.0-0.5*first);
+  float below=1.0-smoothstep(WATER-0.08,WATER,world.y);
+  stone*=mix(1.0,(0.9+1.2*tone*tone)*(0.45+1.0*cobble),below*smoothstep(0.5,0.9,face.y)*bare);
+  // Light gathers on what the water covers only thinly.
+  stone*=1.0+1.3*below*(1.0-smoothstep(0.5,0.9,face.y));
+  float damp=1.0-smoothstep(0.025,0.075,world.y-WATER+0.02*grit);
+  stone=mix(stone,stone*0.5+vec3(0.35,0.41,0.45)*moon*pow(sheen,3.0)+vec3(0.10,0.15,0.20)*pow(1.0-max(dot(n,toEye),0.0),2.0),damp*(1.0-below));
+  bare=max(bare,damp*smoothstep(0.25,0.6,bare));
+ }
  vec3 col=mix(snow,stone,smoothstep(0.42,0.58,bare*(1.0-0.35*dusted)+0.9*grit*bare*(1.0-bare)));
- float fog=1.0-exp(-pow(abs(world.z-12.0)/64.0,2.0));
- gl_FragColor=vec4(mix(col,vec3(0.078,0.125,0.19),fog),1.0);
+ gl_FragColor=vec4(mix(col,HAZE,haze(world.z)),1.0);
 }

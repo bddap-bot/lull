@@ -2,8 +2,8 @@ use macroquad::prelude::*;
 use miniquad::{
     Bindings, BlendFactor, BlendState, BlendValue, BufferLayout, BufferSource, BufferType,
     BufferUsage, Equation, FilterMode, MipmapFilterMode, PassAction, Pipeline, RenderPass,
-    ShaderMeta, ShaderSource, TextureId, TextureParams, TextureWrap, UniformBlockLayout,
-    UniformsSource, VertexAttribute,
+    RenderingBackend, ShaderMeta, ShaderSource, TextureFormat, TextureId, TextureParams,
+    TextureWrap, UniformBlockLayout, UniformsSource, VertexAttribute,
 };
 
 /// One indexed draw call: interleaved vertices matching the attributes, and their indices.
@@ -13,19 +13,88 @@ pub struct Chunk {
     pub indices: Vec<u16>,
 }
 
+/// A sheet of vertices, `columns` of them to a row, cut into chunks that share a row.
+pub fn sheet<const FLOATS: usize>(
+    chunks: &mut Vec<Chunk>,
+    vertices: &[[f32; FLOATS]],
+    columns: usize,
+) {
+    let rows = vertices.len() / columns;
+    let per = (u16::MAX as usize / columns - 1).min(rows - 1);
+    for start in (0..rows - 1).step_by(per) {
+        let end = (start + per).min(rows - 1);
+        let count = (end - start + 1) * columns;
+        if chunks
+            .last()
+            .is_none_or(|c| c.vertices.len() / FLOATS + count > u16::MAX as usize)
+        {
+            chunks.push(Chunk::default());
+        }
+        let chunk = chunks.last_mut().unwrap();
+        let first = chunk.vertices.len() / FLOATS;
+        let part = &vertices[start * columns..(end + 1) * columns];
+        chunk.vertices.extend(part.iter().flatten());
+        for row in 0..end - start {
+            for column in 0..columns - 1 {
+                let a = (first + row * columns + column) as u16;
+                let below = a + columns as u16;
+                chunk
+                    .indices
+                    .extend([a, a + 1, below, a + 1, below + 1, below]);
+            }
+        }
+    }
+}
+
 pub struct Look<'a> {
     pub vertex: &'a str,
     pub fragment: &'a str,
     pub attributes: &'a [VertexAttribute],
     /// By sampler name.
     pub textures: &'a [(&'a str, Texture<'a>)],
+    pub blend: Blend,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Blend {
+    Opaque,
     /// Turns the color's alpha into multisample coverage.
-    pub cutout: bool,
+    Coverage,
+    /// Laid over what is there, the color already scaled by its alpha.
+    Over,
+}
+
+#[derive(Clone, Copy)]
+pub struct View {
+    pub matrix: Mat4,
+    pub eye: Vec3,
+    /// Seconds into the hour, after which what moves by it has come round.
+    pub time: f32,
+    /// Toward the moon as the sky shows it.
+    pub moon: Vec3,
+}
+impl View {
+    /// For what needs nothing but its matrix.
+    fn still(matrix: Mat4) -> Self {
+        Self {
+            matrix,
+            eye: Vec3::ZERO,
+            time: 0.,
+            moon: Vec3::ZERO,
+        }
+    }
+    fn uniforms(&self) -> [f32; 24] {
+        let mut all = [0.; 24];
+        all[..16].copy_from_slice(&self.matrix.to_cols_array());
+        all[16..20].copy_from_slice(&self.eye.extend(self.time).to_array());
+        all[20..].copy_from_slice(&self.moon.extend(0.).to_array());
+        all
+    }
 }
 
 pub enum Texture<'a> {
     Painted(Painting),
-    Projected(&'a Shadow),
+    Drawn(&'a Drawing),
 }
 
 /// A square RGBA texture.
@@ -61,12 +130,11 @@ fn mipmapped(size: u32) -> TextureParams {
     }
 }
 
-/// How much light passes through some geometry, seen along one direction.
-pub struct Shadow {
+pub struct Drawing {
     pass: RenderPass,
     texture: TextureId,
 }
-impl Drop for Shadow {
+impl Drop for Drawing {
     fn drop(&mut self) {
         let gl = unsafe { get_internal_gl() };
         gl.quad_context.delete_render_pass(self.pass);
@@ -80,7 +148,11 @@ fn shader(vertex: &str, fragment: &str, textures: Vec<String>) -> miniquad::Shad
         ShaderMeta {
             images: textures,
             uniforms: UniformBlockLayout {
-                uniforms: vec![UniformDesc::new("mvp", UniformType::Mat4)],
+                uniforms: vec![
+                    UniformDesc::new("mvp", UniformType::Mat4),
+                    UniformDesc::new("Eye", UniformType::Float4),
+                    UniformDesc::new("MoonSeen", UniformType::Float4),
+                ],
             },
         },
     )
@@ -92,7 +164,8 @@ pub struct StaticGeometry {
     shader: miniquad::ShaderId,
     /// Painted for this geometry alone.
     owned: Vec<TextureId>,
-    cutout: bool,
+    blend: Blend,
+    attributes: Vec<VertexAttribute>,
     chunks: Vec<(Bindings, i32)>,
 }
 impl StaticGeometry {
@@ -113,7 +186,7 @@ impl StaticGeometry {
                     owned.push(painting.upload());
                     owned[owned.len() - 1]
                 }
-                Texture::Projected(shadow) => shadow.texture,
+                Texture::Drawn(drawing) => drawing.texture,
             })
             .collect();
         let names = look.textures.iter().map(|(name, _)| name.to_string());
@@ -127,6 +200,13 @@ impl StaticGeometry {
                 depth_write: true,
                 // A browser blends the page behind the canvas through its alpha.
                 color_write: (true, true, true, false),
+                color_blend: (look.blend == Blend::Over).then(|| {
+                    BlendState::new(
+                        Equation::Add,
+                        BlendFactor::One,
+                        BlendFactor::OneMinusValue(BlendValue::SourceAlpha),
+                    )
+                }),
                 ..Default::default()
             },
         );
@@ -157,67 +237,117 @@ impl StaticGeometry {
             pipeline,
             shader,
             owned,
-            cutout: look.cutout,
+            blend: look.blend,
+            attributes: look.attributes.to_vec(),
             chunks,
         }
     }
 
     /// The light left after passing through this geometry, projected by the matrix.
     /// The fragment shader outputs the share that passes each surface.
-    pub fn shadow(&self, look: &Look, fragment: &str, matrix: Mat4, size: u32) -> Shadow {
+    pub fn shadow(&self, look: &Look, fragment: &str, matrix: Mat4, size: u32) -> Drawing {
         let names = look.textures.iter().map(|(name, _)| name.to_string());
         let shader = shader(look.vertex, fragment, names.collect());
-        let mut gl = unsafe { get_internal_gl() };
-        gl.flush();
-        let ctx = gl.quad_context;
         let multiply = BlendState::new(
             Equation::Add,
             BlendFactor::Zero,
             BlendFactor::Value(BlendValue::SourceColor),
         );
-        let pipeline = ctx.new_pipeline(
-            &[BufferLayout::default()],
-            look.attributes,
-            shader,
-            miniquad::PipelineParams {
-                color_blend: Some(multiply),
-                ..Default::default()
-            },
-        );
-        let texture = ctx.new_render_texture(mipmapped(size));
-        let pass = ctx.new_render_pass(texture, None);
-        ctx.begin_pass(Some(pass), PassAction::clear_color(1., 1., 1., 1.));
-        ctx.apply_pipeline(&pipeline);
-        ctx.apply_uniforms(UniformsSource::table(&matrix.to_cols_array()));
-        for (bindings, count) in &self.chunks {
-            ctx.apply_bindings(bindings);
-            ctx.draw(0, *count, 1);
-        }
-        ctx.end_render_pass();
-        ctx.texture_generate_mipmaps(texture);
-        ctx.delete_pipeline(pipeline);
-        ctx.delete_shader(shader);
-        Shadow { pass, texture }
+        let params = miniquad::PipelineParams {
+            color_blend: Some(multiply),
+            ..Default::default()
+        };
+        let drawing = draw_once(&[(self, shader)], params, &View::still(matrix), size, WHITE);
+        unsafe { get_internal_gl() }
+            .quad_context
+            .delete_shader(shader);
+        drawing
     }
-    pub fn draw(&self, matrix: Mat4) {
+
+    pub fn draw(&self, view: &View) {
         let mut gl = unsafe { get_internal_gl() };
         gl.flush();
         let ctx = gl.quad_context;
         ctx.begin_default_pass(miniquad::PassAction::Nothing);
-        ctx.apply_pipeline(&self.pipeline);
-        ctx.apply_uniforms(UniformsSource::table(&matrix.to_cols_array()));
-        if self.cutout {
+        let coverage = self.blend == Blend::Coverage;
+        if coverage {
             unsafe { miniquad::gl::glEnable(miniquad::gl::GL_SAMPLE_ALPHA_TO_COVERAGE) };
         }
-        for (bindings, count) in &self.chunks {
-            ctx.apply_bindings(bindings);
-            ctx.draw(0, *count, 1);
-        }
-        if self.cutout {
+        self.issue(ctx, &self.pipeline, view);
+        if coverage {
             unsafe { miniquad::gl::glDisable(miniquad::gl::GL_SAMPLE_ALPHA_TO_COVERAGE) };
         }
         ctx.end_render_pass();
     }
+    fn issue(&self, ctx: &mut dyn RenderingBackend, pipeline: &Pipeline, view: &View) {
+        ctx.apply_pipeline(pipeline);
+        ctx.apply_uniforms(UniformsSource::table(&view.uniforms()));
+        for (bindings, count) in &self.chunks {
+            ctx.apply_bindings(bindings);
+            ctx.draw(0, *count, 1);
+        }
+    }
+}
+
+/// The geometry as seen, clear where there is none, the color scaled by its alpha.
+pub fn picture(parts: &[&StaticGeometry], view: &View, size: u32) -> Drawing {
+    let params = miniquad::PipelineParams {
+        depth_test: miniquad::Comparison::LessOrEqual,
+        depth_write: true,
+        // Colors come unscaled by their coverage, which would brighten every edge once filtered.
+        color_blend: Some(BlendState::new(
+            Equation::Add,
+            BlendFactor::Value(BlendValue::SourceAlpha),
+            BlendFactor::Zero,
+        )),
+        alpha_blend: Some(BlendState::new(
+            Equation::Add,
+            BlendFactor::One,
+            BlendFactor::Zero,
+        )),
+        ..Default::default()
+    };
+    let parts: Vec<_> = parts.iter().map(|part| (*part, part.shader)).collect();
+    draw_once(&parts, params, view, size, BLANK)
+}
+
+fn draw_once(
+    parts: &[(&StaticGeometry, miniquad::ShaderId)],
+    params: miniquad::PipelineParams,
+    view: &View,
+    size: u32,
+    clear: Color,
+) -> Drawing {
+    let mut gl = unsafe { get_internal_gl() };
+    gl.flush();
+    let ctx = gl.quad_context;
+    let texture = ctx.new_render_texture(mipmapped(size));
+    let depth = params.depth_write.then(|| {
+        ctx.new_render_texture(TextureParams {
+            width: size,
+            height: size,
+            format: TextureFormat::Depth,
+            ..Default::default()
+        })
+    });
+    let pass = ctx.new_render_pass(texture, depth);
+    ctx.begin_pass(
+        Some(pass),
+        PassAction::clear_color(clear.r, clear.g, clear.b, clear.a),
+    );
+    for (part, shader) in parts {
+        let pipeline = ctx.new_pipeline(
+            &[BufferLayout::default()],
+            &part.attributes,
+            *shader,
+            params,
+        );
+        part.issue(ctx, &pipeline, view);
+        ctx.delete_pipeline(pipeline);
+    }
+    ctx.end_render_pass();
+    ctx.texture_generate_mipmaps(texture);
+    Drawing { pass, texture }
 }
 impl Drop for StaticGeometry {
     fn drop(&mut self) {
