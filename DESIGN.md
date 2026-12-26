@@ -18,14 +18,14 @@ slide past far ones while the moon keeps its place.
 moves follows them. Noise in the sound grows and brightens with a gust; `forest/wind.rs`
 gives the shaders the same beats, read from the sound's own clock, and hurries or holds
 back until they agree when sound starts late. A gust crosses the forest at 4 m/s, so
-trees upwind bow before those downwind. A trunk bends with the square of its height and
-the square of the wind and swings at a rate of its own, slower the taller it is; each
+trees upwind bow before those downwind. A trunk bends more the higher up, with
+the square of the wind, and swings at a rate of its own, slower the taller it is; each
 bough adds its own slower or quicker nod, least where it rests on the snow. The green of
 the shadow map holds how far whatever casts a shadow sways, which lets the shadows of
 crowns shift on the snow while those of trunks stay at their feet.
 
 `forest/air.rs` hangs snow and haze in the air. Flakes are small cards in three nested
-spaces of 7, 20 and 54 m that repeat around the eye, so near ones pass large and soft
+spaces of 13, 20 and 54 m that repeat around the eye, so near ones pass large and soft
 and far ones are specks hidden by the trees in front of them. Mist stands in upright
 sheets that follow the ground, thickest over low ground. Both are lit through the shadow
 map and carried by the wind as it blows at the eye. High, thin cloud crosses the moon and

@@ -107,14 +107,18 @@ fn moon(aspect: f32) -> Vec3 {
     vec3(0.32 * height * aspect, 0.54 * height, -1.).normalize()
 }
 
+/// How far the eye wanders from where it stands, either way.
+const WANDER: Vec3 = vec3(0.42, 0.07, 0.30);
+
 /// How far the eye has wandered, along three slow swings that seldom meet.
 fn drift(seconds: f64) -> Vec3 {
     let swing = |period: f64, phase: f64| (seconds / period * std::f64::consts::TAU + phase).sin();
-    vec3(
-        0.42 * swing(97., 0.) as f32,
-        0.07 * swing(71., 1.) as f32,
-        0.30 * swing(131., 2.) as f32,
-    )
+    WANDER
+        * vec3(
+            swing(97., 0.) as f32,
+            swing(71., 1.) as f32,
+            swing(131., 2.) as f32,
+        )
 }
 
 fn trees() -> Vec<Tree> {

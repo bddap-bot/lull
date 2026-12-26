@@ -1,7 +1,7 @@
 //! Conifers grown bough by bough from bent cards that sample the painted atlas.
 use super::{
     atlas::{self, Tile},
-    smoothstep, wind, Random, EYE, MOON, VIEW, WIND,
+    wind, Random, EYE, MOON, VIEW, WIND,
 };
 use crate::geometry::{Blend, Chunk, Drawing, Look, Painting, StaticGeometry, Texture};
 use macroquad::prelude::*;
@@ -83,7 +83,7 @@ const FAR: Detail = Detail {
 };
 
 /// Metres the top of the tallest crown gives to a full wind.
-pub const FURTHEST: f32 = 0.5;
+pub const FURTHEST: f32 = 0.8;
 
 /// Even angles that never line up.
 const GOLDEN_ANGLE: f32 = TAU * 0.381_966;
@@ -194,7 +194,7 @@ impl Tree {
     /// Metres its axis gives to a full wind, bending more the higher up.
     fn give(&self, y: f32) -> f32 {
         let up = (y / self.height).clamp(0., 1.);
-        (0.036 * self.height).min(FURTHEST) * up * up
+        (0.06 * self.height).min(FURTHEST) * up.powf(1.3)
     }
 
     /// Swings an hour. A slender trunk's own rate falls as its height, and snow slows it.
@@ -287,9 +287,9 @@ impl Sway {
         let (reach, swings) = self.bough.as_ref().map_or((0., 0.), |bough| {
             let out = (p.distance(bough.root) / bough.length).min(1.2);
             // What lies on the snow stays there.
-            let clear = smoothstep(0.03, 0.6, p.y - super::ground(p.x, p.z));
+            let clear = (p.y - super::ground(p.x, p.z) - 0.03).max(0.);
             (
-                0.16 * bough.length.min(2.4) * out * out * clear,
+                (0.3 * bough.length.min(2.4) * out.powf(1.5)).min(1.2 * clear),
                 bough.swings,
             )
         });

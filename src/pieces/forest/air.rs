@@ -1,13 +1,14 @@
 //! What hangs in the air: snow falling near and far, and mist between the trees.
-use super::{ground, noise, smoothstep, snow::shaders, stream, Random, EYE};
+use super::{ground, noise, smoothstep, snow::shaders, stream, Random, EYE, WANDER};
 use crate::geometry::{sheet, Blend, Chunk, Drawing, Look, Painting, StaticGeometry, Texture};
 use macroquad::prelude::*;
 use miniquad::{TextureWrap, VertexAttribute, VertexFormat};
 
 /// Flakes, and the metres of forest they fill.
-const NEAR: (usize, f32) = (340, 7.);
+const NEAR: (usize, f32) = (2160, 13.);
 const BEYOND: [(usize, f32); 2] = [(2200, 20.), (4200, 54.)];
-/// How far off each sheet of mist stands.
+/// How far off each sheet of mist stands, give or take how far it is bowed.
+const BOW: f32 = 1.5;
 const SHEETS: [f32; 7] = [9., 14., 20., 28., 37., 48., 62.];
 const CLOUD_TEXELS: usize = 128;
 
@@ -32,7 +33,17 @@ fn flakes(falls: &[(usize, f32)], shadow: &Drawing) -> StaticGeometry {
             chunk.indices.extend([0, 1, 2, 0, 2, 3].map(|i| first + i));
         }
     }
-    let [vertex, fragment] = shaders("", include_str!("flakes.vert"), include_str!("flakes.frag"));
+    // Only the nearest space holds what falls before all the mist, and is drawn after it.
+    let own = format!(
+        "const float NEAREST={:?};\nconst float MISTED={:?};\n",
+        NEAR.1,
+        SHEETS[0] + BOW + WANDER.z
+    );
+    let [vertex, fragment] = shaders(
+        &own,
+        include_str!("flakes.vert"),
+        include_str!("flakes.frag"),
+    );
     StaticGeometry::upload(
         &Look {
             vertex: &vertex,
@@ -80,7 +91,7 @@ pub fn mist(shadow: &Drawing) -> StaticGeometry {
             for column in 0..columns {
                 let x = EYE.x + half * (2. * column as f32 / (columns - 1) as f32 - 1.);
                 // Bowed, so that no trunk line shows where it stands.
-                let z = z + 1.5 * (x * 0.21 + i as f32 * 2.).sin();
+                let z = z + BOW * (x * 0.21 + i as f32 * 2.).sin();
                 let floor = ground(x, z).max(stream::WATER);
                 let low = 1. - smoothstep(0.6, 2.6, floor - stream::WATER);
                 vertices.push([x, floor + height, z, height, 0.35 + 0.65 * low]);

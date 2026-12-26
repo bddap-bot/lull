@@ -24,7 +24,8 @@ void main(){
  float size=0.0055+0.006*fract(kind.x*13.0);
  // Out of focus close by, and never too small to draw.
  float wide=max(size*(1.0+0.9/max(away,0.3)),away*0.0017);
- strength=min(size*size*6.0/(wide*wide),1.0)*smoothstep(0.9,2.4,away)*(1.0-0.4*smoothstep(0.004,0.010,wide/away))*smoothstep(0.0,0.08,min(brink.x,min(brink.y,brink.z)));
+ strength=min(size*size*6.0/(wide*wide),1.0)*(kind.y>NEAREST?smoothstep(MISTED,MISTED+1.0,Eye.z-world.z):smoothstep(0.9,2.4,away))*(1.0-0.4*smoothstep(0.004,0.010,wide/away))*smoothstep(0.0,0.08,min(brink.x,min(brink.y,brink.z)));
+ wide*=step(0.02,strength);
  disc=corner;
  moonward=moonlit(world);
  gl_Position=mvp*vec4(world+vec3(corner*wide,0.0),1.0);
