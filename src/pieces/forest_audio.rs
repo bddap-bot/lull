@@ -2,6 +2,7 @@ use std::f32::consts::TAU;
 
 pub const RATE: u32 = 22050;
 const SECONDS: usize = 48;
+const LEVEL: f32 = 4.4;
 
 pub fn forest_samples() -> Vec<[f32; 2]> {
     let n = RATE as usize * SECONDS;
@@ -30,7 +31,7 @@ pub fn forest_samples() -> Vec<[f32; 2]> {
                     * (-age * 18.0).exp()
                     * 0.012;
             }
-            frame[ch] = low[ch] * gust * 0.65 + water[ch] * flow * 0.13 + drops;
+            frame[ch] = LEVEL * (low[ch] * gust * 0.65 + water[ch] * flow * 0.13 + drops);
         }
         result.push(frame);
     }
@@ -78,9 +79,9 @@ mod tests {
         assert_eq!(s.len(), RATE as usize * SECONDS);
         let peak = s.iter().flatten().map(|x| x.abs()).fold(0.0, f32::max);
         let rms = (s.iter().flatten().map(|x| x * x).sum::<f32>() / (s.len() * 2) as f32).sqrt();
-        assert!(peak < 0.35 && rms > 0.01 && rms < 0.1, "{peak} {rms}");
+        assert!(peak < 0.9 && rms > 0.08 && rms < 0.16, "{peak} {rms}");
         for (first, last) in s[0].iter().zip(s[s.len() - 1]) {
-            assert!((first - last).abs() < 0.06);
+            assert!((first - last).abs() < 0.035 * LEVEL);
         }
         assert_ne!(s[100][0], s[100][1]);
         let wav = forest_wav();
