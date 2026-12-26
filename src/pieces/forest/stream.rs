@@ -11,10 +11,11 @@ use std::f32::consts::{PI, TAU};
 
 pub const WATER: f32 = -0.04;
 
-/// Where the middle of the stream runs. It heads for the moon before the bend, to carry its light.
+/// Where the middle of the stream runs. From the eye to the bend it heads for the moon, to carry
+/// its light.
 pub fn course(z: f32) -> f32 {
-    let reach = (z - 3.) / 3.5;
-    2.4 * (z * 0.085).sin() + 1.1 * (z * 0.19).sin() + 2.7 * (-reach * reach).exp()
+    let swell = |middle: f32, reach: f32| (-((z - middle) / reach).powi(2)).exp();
+    2.4 * (z * 0.085).sin() + 1.1 * (z * 0.19).sin() + 2.7 * swell(3., 3.5) - 0.8 * swell(9.9, 1.8)
 }
 
 /// How far the course moves across the view for each metre along it.
@@ -80,8 +81,8 @@ pub fn bed(across: f32, z: f32) -> f32 {
     let half = edge(z, across.signum()).shore();
     let out = (across / half).clamp(-1., 1.);
     // The channel wanders from side to side, leaving shallows.
-    let out = out - 0.4 * (z * 0.6 + 2.2).sin() * (1. - out * out);
-    let deep = 0.62 + 0.3 * field(vec2(z / 2.7, 3.), 48);
+    let out = out - 0.2 * (z * 0.6 + 2.2).sin() * (1. - out * out);
+    let deep = 0.8 + 0.3 * field(vec2(z / 2.7, 3.), 48);
     let cobbles = 0.07 * field(vec2(across, z) / 0.33, 49);
     let open = WATER - 0.09 - deep * (1. - out * out).powf(1.5) + cobbles;
     // Gravel gathers about the rocks, which stand in it.
@@ -90,35 +91,31 @@ pub fn bed(across: f32, z: f32) -> f32 {
         .fold(open, |bed, (rock, beside, radius, sunk)| {
             let away = vec2(across - beside, (z - rock) * widening(z)).length() / radius;
             let heaped = WATER - (sunk + 0.33) * radius;
-            bed + (heaped - bed).max(0.) * (1. - smoothstep(0.7, 3., away))
+            bed + (heaped - bed).max(0.) * (1. - smoothstep(0.7, 4., away))
         })
 }
 
 /// Rocks standing in the water: distance along the view, offset from the middle, radius, and how far
 /// the middle of each lies below the surface, in radii.
-const ROCKS: [(f32, f32, f32, f32); 16] = [
-    (8.6, -0.95, 0.19, 0.2),
-    (7.7, -0.42, 0.31, 0.35),
-    (5.7, -0.72, 0.47, 0.12),
-    (5.05, -1., 0.16, 0.),
-    (4.7, 0.72, 0.15, 0.15),
-    (2.0, 0.16, 0.62, 0.12),
-    (1.3, 0.82, 0.25, 0.2),
-    (-1.9, -0.55, 0.36, 0.12),
-    (-6.2, 0.5, 0.45, 0.2),
-    (-7.1, 0.9, 0.2, 0.),
-    (-11.5, -0.35, 0.4, 0.12),
-    (-19., 0.4, 0.5, 0.2),
-    (7.2, 0.8, 0.1, 0.),
-    (6.95, 0.62, 0.07, 0.1),
-    (4.35, 0.88, 0.24, 0.3),
-    (-3.4, 0.6, 0.2, 0.3),
+const ROCKS: [(f32, f32, f32, f32); 12] = [
+    (7.7, -0.5, 0.35, 0.5),
+    (5.7, -0.72, 0.56, 0.47),
+    (5.05, -1., 0.2, 0.3),
+    (7.1, 0.7, 0.27, 0.58),
+    (2.0, 0.16, 0.68, 0.4),
+    (1.3, 0.82, 0.27, 0.35),
+    (-1.9, -0.55, 0.38, 0.35),
+    (-6.2, 0.5, 0.47, 0.35),
+    (-7.1, 0.9, 0.22, 0.3),
+    (-11.5, -0.35, 0.42, 0.35),
+    (-19., 0.4, 0.52, 0.25),
+    (-3.4, 0.6, 0.22, 0.35),
 ];
 
 pub fn rocks() -> Vec<Stone> {
     ROCKS
         .iter()
-        .zip(9300..)
+        .zip(9301..)
         .map(|(&(z, across, radius, sunk), seed)| Stone {
             at: place(across, z),
             level: WATER - sunk * radius,
@@ -132,15 +129,15 @@ pub fn drowned(rocks: &[Stone]) -> Vec<Stone> {
     (0..46u32)
         .filter_map(|i| {
             let mut random = Random::new(i + 9500);
-            let z = 11. - 30. * random.range(0., 1.).powf(1.4);
+            let z = 11. - 30. * random.range(0., 1.).powf(2.);
             let across = random.range(-1.15, 1.15);
-            let radius = 0.09 + 0.2 * random.range(0., 1.).powi(2);
+            let radius = 0.1 + 0.26 * random.range(0., 1.).powi(2);
             let at = place(across, z);
-            let crown = WATER - random.range(0.05, 0.2);
+            let crown = WATER - random.range(0.12, 0.27);
             let clear = |rock: &Stone| rock.at.distance(at) > rock.radius + radius;
             rocks.iter().all(clear).then_some(Stone {
                 at,
-                level: crown.min(bed(across, z) + 1.3 * radius) - radius,
+                level: crown.min(bed(across, z) + 1.6 * radius) - radius,
                 radius,
                 seed: i + 9600,
             })
@@ -259,24 +256,9 @@ impl Current {
         }
         let (away, from) = nearest;
         // Nothing where two rocks are as near, since the vertices there disagree on which it is.
-        let alone = smoothstep(0.1, 0.9, next - away);
+        let alone = smoothstep(0.35, 1.2, next - away);
         let felt = alone * (1. - smoothstep(2.4, 3.8, away)) * smoothstep(0.04, 0.24, size);
         [from.y, from.x, felt]
-    }
-    /// How far a spot lies inside the ice that clings to the banks and rocks.
-    fn ice(&self, at: Station, z: f32) -> f32 {
-        let edge = edge(z, at.across.signum());
-        let shelf = at.across.abs() - (edge.lip - edge.ice);
-        self.rocks.iter().fold(shelf, |ice, rock| {
-            let d = rock.from(at);
-            // It holds on in the slack water behind.
-            let slack = d.y / d.length().max(0.01);
-            let ragged = field(d.normalize_or_zero() * 1.6 + vec2(rock.at.down, 7.), 50) - 0.5;
-            // And only where the shelf is near enough to join.
-            let gap = edge.lip - edge.ice - rock.at.across.abs() - rock.radius;
-            let reach = 0.16 * slack - 0.08 + 0.5 * ragged - gap.max(0.);
-            ice.max(reach.min(0.22) - (d.length() - 1.) * rock.radius)
-        })
     }
 }
 
@@ -297,7 +279,7 @@ fn lit(terrain: &Terrain, p: Vec2) -> f32 {
         .fold(1., f32::min)
 }
 
-const COLUMNS: usize = 57;
+const COLUMNS: usize = 101;
 const FLOATS: usize = 14;
 
 fn surface(terrain: &Terrain, rocks: &[Stone]) -> Vec<Chunk> {
@@ -323,7 +305,7 @@ fn surface(terrain: &Terrain, rocks: &[Stone]) -> Vec<Chunk> {
                 run.across,
                 run.down,
                 WATER - bed(across, z),
-                current.ice(at, z),
+                across.abs() - (edge.lip - edge.ice),
                 way.x,
                 way.y,
                 lit(terrain, p),
@@ -350,7 +332,7 @@ fn paint_ripples() -> Vec<u8> {
         .map(|i| {
             let count = 2.5 * 9f32.powf(i as f32 / 45.);
             // Crests lie mostly across the current.
-            let heading = Vec2::from_angle(PI * 0.5 + random.range(-0.6, 0.6)) * count;
+            let heading = Vec2::from_angle(PI * 0.5 + random.range(-0.7, 0.7)) * count;
             let steep = 1. / (1. + (count / 11.).powi(2));
             (heading.round(), random.range(0., TAU), steep)
         })
@@ -492,8 +474,19 @@ mod tests {
     }
 
     #[test]
+    fn drowned_stones_stay_under_water() {
+        for stone in drowned(&rocks()) {
+            let (_, highest) = extent(&stone);
+            assert!(
+                stone.level + stone.radius < WATER && highest < WATER,
+                "{highest}"
+            );
+        }
+    }
+
+    #[test]
     fn the_current_parts_around_a_rock() {
-        let rock = &rocks()[5];
+        let rock = &rocks()[4];
         let current = Current::new(std::slice::from_ref(rock));
         let middle = current.station(rock.at);
         for i in 0..12 {

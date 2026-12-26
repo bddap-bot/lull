@@ -3,8 +3,8 @@ uniform sampler2D Shadow;
 uniform vec4 Eye;
 varying vec3 world;
 varying vec3 up;
-// How rippled, how pocked, how much sky and moon a neighbour leaves, and bare stone at one, or snow blown
-// against its foot at minus one.
+// How rippled, how pocked, how much sky and moon a neighbour leaves, and the bed of the
+// stream at two, bare stone at one, or snow blown against its foot at minus one.
 varying vec4 kind;
 // Along and beside the hare's trail, and the way it leads.
 varying vec4 path;
@@ -92,28 +92,56 @@ void main(){
  float glint=step(0.994,pick)*pow(tilt,14.0)*max(0.0,1.0-dot(spot,spot)*4.5);
  snow+=vec3(0.42,0.46,0.48)*glint*moon*step(0.6,face.y)*(1.0-smoothstep(6.0,26.0,far));
 
- float grit=rough.z+rough.w;
+ float bedded=smoothstep(0.1,0.9,kind.w-1.0);
+ float grit=(rough.z+rough.w)*(1.0-0.85*bedded);
  vec3 stone=(vec3(0.125,0.187,0.255)*open+vec3(0.135,0.152,0.165)*moon*(0.25*sheen+facing))*max(1.0+0.8*grit,0.55);
  float dusted=smoothstep(0.10,0.45,texture2D(Relief,vec2(world.x-world.z,world.y*0.6)/(TILE*2.6)).b*2.0-1.0+0.25*grit);
- float bare=max(kind.w,0.0);
+ float bare=clamp(kind.w,0.0,1.0);
  if(world.y<WATER+0.2){
   // Cobbles on the bed, and rock darkened by the water that laps it.
-  vec2 place=world.xz*7.5;
-  float first=9.0,second=9.0,tone=0.0;
-  for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
-   vec2 cell=floor(place)+vec2(float(i),float(j));
-   float grade=hash(cell+4.0);
-   vec2 d=cell+0.5+0.85*(vec2(hash(cell),hash(cell+9.0))-0.5)-place;
-   float reach=length(d)/(0.55+0.75*grade);
-   if(reach<first){second=first;first=reach;tone=hash(cell+2.0);}else second=min(second,reach);
-  }
-  float cobble=smoothstep(0.0,0.30,second-first)*(1.0-0.5*first);
   float below=1.0-smoothstep(WATER-0.08,WATER,world.y);
-  stone*=mix(1.0,(0.9+1.2*tone*tone)*(0.45+1.0*cobble),below*smoothstep(0.5,0.9,face.y)*bare);
-  // Light gathers on what the water covers only thinly.
-  stone*=1.0+1.3*below*(1.0-smoothstep(0.5,0.9,face.y));
-  float damp=1.0-smoothstep(0.025,0.075,world.y-WATER+0.02*grit);
-  stone=mix(stone,stone*0.5+vec3(0.35,0.41,0.45)*moon*pow(sheen,3.0)+vec3(0.10,0.15,0.20)*pow(1.0-max(dot(n,toEye),0.0),2.0),damp*(1.0-below));
+  float under=max(WATER-world.y,0.0);
+  // Bright water lights the sides of what stands in it, above the surface and below.
+  stone+=vec3(0.036,0.056,0.074)*(1.0-bedded)*(1.0-smoothstep(0.0,0.2,world.y-WATER))*(1.0-smoothstep(0.3,0.9,face.y))*(1.0+0.6*grit);
+  // Too small to draw far off, and smeared where the bed is seen edge on.
+  float drawn=smoothstep(0.35,0.7,dot(face,toEye))*(1.0-smoothstep(12.0,19.0,far));
+  vec3 cobbles=vec3(0.55);
+  if(below*bedded*drawn>0.0){
+   // Rounded stones of two sizes, cut through by the bed however steep it is, and swaying as the
+   // ripples bend the sight of them, more the deeper they lie.
+   vec3 place=world+0.03*vec3(fine.x,rough.z,fine.z);
+   place.xz+=0.018*under*sin(world.zx*vec2(7.0,9.0)+6.2831853*vec2(0.55,0.70)*Eye.w);
+   float crown=0.0,tone=0.0;
+   vec3 facet=vec3(0.0,1.0,0.0);
+   for(int large=0;large<2;large++){
+    float across=large==1?0.30:0.11;
+    vec3 at=place/across+float(large)*7.3;
+    for(int i=0;i<2;i++)for(int j=0;j<2;j++)for(int k=0;k<2;k++){
+     vec3 cell=floor(at-0.5)+vec3(float(i),float(j),float(k));
+     vec2 key=cell.xz+cell.y*vec2(37.0,17.0);
+     float grade=hash(key+4.0);
+     // Gaps between them, more between the large.
+     if(grade<(large==1?0.45:0.2))continue;
+     vec3 odd=vec3(hash(key),hash(key+9.0),hash(key+5.0))-0.5;
+     vec3 d=at-cell-0.5-0.4*odd;
+     // Longer one way than the others, each its own way.
+     vec3 lie=normalize(odd.zxy+0.01);
+     d-=0.35*lie*dot(d,lie);
+     float size=0.32+0.26*grade;
+     float top=(size-dot(d,d)/size)*across/0.11;
+     if(top>crown){crown=top;tone=hash(key+2.0);facet=d/size;}
+    }
+   }
+   float cobble=(0.25+0.75*smoothstep(0.0,0.16,crown))*(0.35+0.95*max(dot(facet,MOON),0.0));
+   cobbles=mix(cobbles,mix(vec3(1.40,1.04,0.76),vec3(1.12,0.96,0.80),tone)*(0.82+0.3*tone*tone)*(0.42+1.1*cobble)*(1.0+0.5*fine.z),drawn);
+  }
+  stone*=mix(vec3(1.0),cobbles,below*bedded);
+  // Steep sides would go black in the dark water.
+  stone*=1.0+(0.5+0.6*bedded)*below*(1.0-smoothstep(0.5,0.9,face.y));
+  // Light goes down and comes back through the water, which takes the red first.
+  stone*=mix(vec3(1.0),mix(1.35,3.8,bedded)*exp(-under*mix(vec3(3.4,2.6,2.3),vec3(3.2,2.4,2.0),bedded)),below);
+  float damp=1.0-smoothstep(0.02,0.15,world.y-WATER+0.04*grit);
+  stone=mix(stone,stone*0.80+vec3(0.35,0.41,0.45)*moon*pow(sheen,3.0)+vec3(0.10,0.15,0.20)*pow(1.0-max(dot(n,toEye),0.0),2.0),damp*(1.0-below));
   bare=max(bare,damp*smoothstep(0.25,0.6,bare));
  }
  vec3 col=mix(snow,stone,smoothstep(0.42,0.58,bare*(1.0-0.35*dusted)+0.9*grit*bare*(1.0-bare)));

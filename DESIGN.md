@@ -27,18 +27,21 @@ shade. Boulders are stones cut along random planes, sunk and capped with snow. A
 trail runs from the water to the nearest tree.
 
 `forest/stream.rs` lays the stream. Each row of the ground folds at the water: over the
-lip of the snow, back beneath it to a dark hollow, and down to a cobbled bed. Outer bends
+lip of the snow, back beneath it to a dark hollow, and down to the bed. Outer bends
 are cut deeper, some stretches have slumped, and icicles hang in clusters. Below the bend
-the stream heads for the moon, which is what puts the moon's path on the water.
+the stream heads for the moon, which is what puts the moon's path on the water. The
+cobbles of the bed are drawn by the ground's shader as solid stones that the bed cuts
+through, so that they do not stretch where it is steep.
 
-The water is one transparent sheet. Its ripples, foam and drifting ice move at a quarter
-to half a metre a second along coordinates that follow the course and part
+The water is one transparent sheet. Its ripples, foam and drifting ice move at about
+half a metre a second along coordinates that follow the course and part
 around each rock, as an ideal flow parts around a cylinder. A rock's true outline at the
-waterline shapes the ripples against it, its wake and the ice that clings to it. The bed
-shows through by depth. Mirrored trees and banks come from one picture, drawn once at
+waterline shapes the ripples against it and its wake. The bed shows through, losing light
+with depth and swaying a little as the ripples bend the sight of it. Mirrored trees and banks come from one picture, drawn once at
 startup from the eye's mirror image below the water with everything under the surface cut
 away, so a camera that strays far from its place would need it redrawn. The moon's path is
-its mirror image broken by the ripples, hidden where a tree or bank stands in the way.
+made of single flashes: on the line to the moon nearly every crest is steep enough to
+catch it, and fewer do to either side, which leaves clear water there.
 
 Conifers are grown bough by bough. At startup `forest/atlas.rs` paints needle sprays,
 hanging twigs, snow and bark into one texture. `forest/conifer.rs` bends cards of it
@@ -88,6 +91,5 @@ This repository does not install a background service.
 A release should record native and browser captures, frame timing, memory use,
 audio peak/RMS and a listening review. A successful workstation run does not
 establish ordinary-laptop performance. Realistic botanical structure is an art
-goal. Current limits include motionless boughs, and water that neither lifts at a rock
-nor bends the sight of its bed. The procedural geometry remains an approximation rather
+goal. Current limits include motionless boughs, and water that does not lift at a rock. The procedural geometry remains an approximation rather
 than scanned photorealism.

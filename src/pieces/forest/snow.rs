@@ -236,7 +236,7 @@ struct Cover {
     pocked: f32,
     /// Moonlight and sky that boulders leave.
     open: f32,
-    /// Bare stone at one, snow at zero, and at minus one snow blown against a stone's foot.
+    /// The bed of the stream at two, bare stone at one, snow at zero, and at minus one snow blown against a stone's foot.
     bare: f32,
 }
 
@@ -397,12 +397,12 @@ pub fn rows() -> impl Iterator<Item = f32> {
 
 /// Columns on open snow and beneath the water, and points on the fold of a bank.
 const LAND: usize = 128;
-const BED: usize = 11;
+const BED: usize = 21;
 const FOLD: usize = 12;
 const COLUMNS: usize = 2 * (LAND + FOLD) + BED;
 
 /// The snow of one bank from its shoulder, over the lip and back beneath it, to the bed: distance
-/// from the middle of the stream, height, how much light reaches it, and how much is bare earth.
+/// from the middle of the stream, height, how much light reaches it, and how bare it is.
 fn fold(terrain: &Terrain, z: f32, side: f32) -> [[f32; 4]; FOLD] {
     let edge = edge(z, side);
     let snow = |out: f32| terrain.height(place(side * (edge.lip + out), z).x, z);
@@ -423,7 +423,7 @@ fn fold(terrain: &Terrain, z: f32, side: f32) -> [[f32; 4]; FOLD] {
         [back, (sole + WATER) * 0.5, 0.16, 0.8],
         [back + 0.015, WATER + 0.01, 0.14, 1.],
         [back - 0.04, WATER - 0.07, 0.3, 1.],
-        [foot, bed(side * foot, z), 0.6, 1.],
+        [foot, bed(side * foot, z), 0.6, 2.],
     ];
     // Where the lip has fallen, a lumpy slope of its snow.
     std::array::from_fn(|i| {
@@ -435,7 +435,7 @@ fn fold(terrain: &Terrain, z: f32, side: f32) -> [[f32; 4]; FOLD] {
         let sag = 0.10 * (down * TAU).sin() + 0.2 * lump * (down * PI).sin();
         let y = fall + sag;
         let wet = 1. - smoothstep(WATER - 0.1, WATER, y);
-        let fallen = [lip + out, y, 1. - 0.5 * wet, wet];
+        let fallen = [lip + out, y, 1. - 0.5 * wet, 2. * wet];
         // Fallen snow covers the earth first.
         let mix = |k: usize| {
             if k == 3 {
@@ -516,7 +516,7 @@ fn blanket(terrain: &Terrain, chunks: &mut Vec<Chunk>) {
         let beds = (1..=BED).map(|i| {
             let across = feet[0] + (feet[1] - feet[0]) * i as f32 / (BED + 1) as f32;
             let p = vec3(middle + across * stretch, bed(across, z), z);
-            (p, 0.6, 1.)
+            (p, 0.6, 2.)
         });
         points.extend(bank(0).chain(beds));
         let right: Vec<_> = bank(1).collect();
@@ -647,8 +647,12 @@ fn boulder(terrain: &Terrain, stone: &Stone, setting: Setting, chunks: &mut Vec<
         let ragged = 0.1 * (u * TAU * 2. + phase).sin() + 0.03 * (u * TAU * 5. + phase * 3.).sin();
         smoothstep(ledge, ledge + 0.22, n.y + lean.dot(vec2(n.x, n.z)) + ragged)
     };
+    let drowned = stone.level + r < WATER;
     // Averaged, since a cap is thicker than the ledges it hides.
     let snowed = |u: f32, v: f32| {
+        if drowned {
+            return 0.;
+        }
         let near = [(0., 0.), (0.03, 0.05), (-0.03, -0.05)];
         let sum: f32 = near
             .iter()
@@ -682,11 +686,16 @@ fn boulder(terrain: &Terrain, stone: &Stone, setting: Setting, chunks: &mut Vec<
             seen |= buried > 0.1 * r;
             let dark = smoothstep(-0.05, 0.6 * r, buried);
             let ragged = 0.06 * (u * TAU * 3. + phase).sin() + 0.05 * (u * TAU * 7. - phase).sin();
-            let clear = smoothstep(-0.1, 0.1, buried / r + ragged);
+            // No snow gathers at a foot under water.
+            let clear = if wet {
+                1.
+            } else {
+                smoothstep(-0.1, 0.1, buried / r + ragged)
+            };
             let bare = clear * (2. - snowed(u, v)) - 1.;
             let snowy = 1. - bare.max(0.);
             let (mut normal, mut open) = (normal(&whole, u, v), 0.85 + 0.15 * dark);
-            if !wet && bare < 0. && buried > -0.3 * r {
+            if bare < 0. && buried > -0.3 * r {
                 // Lit as the bank it leaves, so that no edge shows there.
                 let out = vec2(p.x, p.z) - stone.at;
                 let beside = stone.at + out.clamp_length_min(1.3 * r);
