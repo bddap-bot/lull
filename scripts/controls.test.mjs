@@ -1,0 +1,262 @@
+import assert from "node:assert/strict";
+import { createReadStream } from "node:fs";
+import { createServer } from "node:http";
+import { basename } from "node:path";
+import { after, afterEach, before, test } from "node:test";
+import { chromium, devices, webkit } from "playwright-core";
+
+// LULL_URL tests a published build; without it, dist/ is served.
+const steam = "uioverride-lull.steamscreensavers.host";
+const types = { ".js": "text/javascript", ".html": "text/html", ".wasm": "application/wasm" };
+const server = createServer((request, response) => {
+  const name = basename(new URL(request.url, "http://dist").pathname) || "index.html";
+  const file = createReadStream(new URL(`../dist/${name}`, import.meta.url));
+  file.once("error", () => response.writeHead(404).end());
+  file.once("open", () => {
+    response.setHeader("content-type", types[/\.\w+$/.exec(name)?.[0]] ?? "application/octet-stream");
+    file.pipe(response);
+  });
+});
+let address;
+const browsers = [];
+before(async () => {
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  address = process.env.LULL_URL ?? `http://localhost:${server.address().port}/`;
+});
+afterEach(() => Promise.all(browsers.splice(0).map((browser) => browser.close())));
+after(() => server.close());
+
+async function launch(engine, options) {
+  const browser = await engine.launch(options);
+  browsers.push(browser);
+  return browser;
+}
+const inChromium = () =>
+  launch(chromium, {
+    ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: "chromium" }),
+    args: [
+      ...(process.env.CHROMIUM_FLAGS ?? "--use-angle=swiftshader --enable-unsafe-swiftshader").split(" "),
+      `--host-resolver-rules=MAP ${steam} 127.0.0.1`,
+    ],
+    // Playwright lets every page play sound unasked, which no phone does.
+    ignoreDefaultArgs: ["--autoplay-policy=no-user-gesture-required"],
+  });
+
+async function open(browser, device, { url = address, piece = "dice", script } = {}) {
+  const context = await browser.newContext({ ...device, deviceScaleFactor: 1 });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => assert.fail(error));
+  await page.addInitScript(() => {
+    globalThis.galleryChanged = () => { globalThis.playing = true; };
+    globalThis.hold = false;
+    const nextFrame = requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (draw) =>
+      nextFrame(function turn(now) {
+        if (hold) return nextFrame(turn);
+        draw(now);
+      });
+  });
+  if (script) await page.addInitScript(script);
+  await page.goto(`${url}?piece=${piece}`);
+  await page.waitForFunction(() => globalThis.playing || document.getElementById("controls")?.dataset.sound, null, {
+    timeout: 90000,
+    polling: 100,
+  });
+  return page;
+}
+const opacity = (page) => page.evaluate(() => getComputedStyle(document.getElementById("controls")).opacity);
+const shown = (page) => page.waitForFunction(() => getComputedStyle(document.getElementById("controls")).opacity === "1");
+const gone = (page) =>
+  page.waitForFunction(() => getComputedStyle(document.getElementById("controls")).visibility === "hidden", null, { timeout: 15000 });
+const isFull = (page) => page.evaluate(() => document.fullscreenElement !== null);
+const heard = (page) => page.evaluate(() => [document.getElementById("controls").dataset.sound, soundContext.state]);
+async function tapPiece(page) {
+  const { width, height } = page.viewportSize();
+  await page.touchscreen.tap(width / 2, height / 3);
+  await shown(page);
+}
+// Two quick taps, so that a slow machine does not find the control faded again.
+async function tapControl(page, control) {
+  const { x, y, width, height } = await control.boundingBox();
+  await tapPiece(page);
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+}
+async function assertBare(page) {
+  await page.evaluate(() => { hold = true; });
+  await page.waitForTimeout(200);
+  const left = await page.screenshot();
+  await page.evaluate(() => { document.getElementById("controls").style.display = "none"; });
+  assert.ok(left.equals(await page.screenshot()), "something is drawn over the piece");
+  await page.evaluate(() => { document.getElementById("controls").style.display = ""; hold = false; });
+}
+
+async function fingers(page) {
+  const session = await page.context().newCDPSession(page);
+  return (type, ...points) =>
+    session.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+}
+// Neither a drag, a pinch, a double tap nor a long press may do anything but show the control.
+async function assertStill(page) {
+  await page.evaluate(() => {
+    globalThis.menus = 0;
+    addEventListener("contextmenu", (event) => { if (!event.defaultPrevented) menus++; });
+  });
+  const touch = await fingers(page);
+  await touch("touchStart", [200, 200]);
+  for (let y = 200; y <= 600; y += 50) await touch("touchMove", [200, y]);
+  await touch("touchEnd");
+  await touch("touchStart", [150, 400], [250, 400]);
+  for (let far = 0; far <= 100; far += 20) await touch("touchMove", [150 - far, 400], [250 + far, 400]);
+  await touch("touchEnd");
+  for (let tap = 0; tap < 2; tap++) await page.touchscreen.tap(200, 400);
+  const button = await page.locator("#fullscreen").boundingBox();
+  for (const point of [[200, 400], [button.x + 20, button.y + 20]]) {
+    await touch("touchStart", point);
+    await page.waitForTimeout(900);
+    await touch("touchCancel");
+  }
+  assert.deepEqual(
+    await page.evaluate(() => [visualViewport.scale, visualViewport.offsetTop, scrollY, String(getSelection()), menus]),
+    [1, 0, 0, "", 0],
+  );
+}
+
+const phone = devices["Pixel 7"];
+test("a phone goes full screen and back by touch alone", { timeout: 180000 }, async () => {
+  const browser = await inChromium();
+  const page = await open(browser, phone, {
+    script: () => {
+      globalThis.wakeLocks = 0;
+      const request = WakeLock.prototype.request;
+      WakeLock.prototype.request = async function (type) {
+        const lock = await request.call(this, type);
+        wakeLocks++;
+        lock.addEventListener("release", () => wakeLocks--);
+        return lock;
+      };
+    },
+  });
+  assert.equal(await opacity(page), "0");
+  await assertBare(page);
+  assert.deepEqual(await heard(page), ["waiting", "suspended"]);
+
+  // Where the control will be, a first touch only reveals it.
+  const at = await page.locator("#fullscreen").boundingBox();
+  // It rests a moment, so that the piece asks for its sound before the browser counts a gesture.
+  const touch = await fingers(page);
+  await touch("touchStart", [at.x + at.width / 2, at.y + at.height / 2]);
+  await page.waitForFunction(() => document.getElementById("controls").dataset.sound === "on");
+  await page.waitForTimeout(300);
+  await touch("touchEnd");
+  await shown(page);
+  assert.equal(await isFull(page), false);
+  await page.waitForFunction(() => soundContext.state === "running" && document.getElementById("controls").dataset.sound === "on");
+
+  await tapControl(page, page.locator("#fullscreen"));
+  await page.waitForFunction(() => document.fullscreenElement !== null);
+  await page.waitForFunction(() => wakeLocks === 1);
+  await assertStill(page);
+  await gone(page);
+  await assertBare(page);
+
+  await tapControl(page, page.locator("#fullscreen"));
+  await page.waitForFunction(() => document.fullscreenElement === null);
+  await page.waitForFunction(() => wakeLocks === 0);
+  await gone(page);
+  await assertBare(page);
+});
+
+test("every choice is within reach of a thumb", { timeout: 180000 }, async () => {
+  const page = await open(await inChromium(), { ...phone, viewport: { width: 320, height: 568 } });
+  const pressed = () => page.evaluate(() => [...document.querySelectorAll("#controls [aria-pressed=true]")].map((b) => b.dataset.key));
+  await tapPiece(page);
+  await page.waitForFunction(() => document.getElementById("controls").dataset.sound === "on");
+  for (const box of await page.locator("#controls button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON()))) {
+    assert.ok(box.left >= 0 && box.right <= 320 && box.width >= 44 && box.height >= 44, JSON.stringify(box));
+  }
+  for (const [key, name] of [["Digit1", "Forest"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
+    await tapControl(page, page.locator("#controls button", { hasText: name }));
+    await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", key);
+    assert.deepEqual(await pressed(), [key, "KeyM"]);
+  }
+  await tapControl(page, page.locator("[data-key=KeyM]"));
+  await page.waitForFunction(() => document.getElementById("controls").dataset.sound === "off");
+  await tapPiece(page);
+  await page.waitForTimeout(500);
+  assert.equal((await heard(page))[0], "off", "touching the piece undid the choice of silence");
+});
+
+test("the keyboard still works, and a click on the control starts sound", { timeout: 180000 }, async () => {
+  const page = await open(await inChromium(), { viewport: { width: 640, height: 360 } });
+  await page.keyboard.press("f");
+  await page.waitForFunction(() => document.fullscreenElement !== null);
+  await page.keyboard.press("f");
+  await page.waitForFunction(() => document.fullscreenElement === null);
+  await page.keyboard.press("1");
+  await page.waitForFunction(() => document.querySelector("[data-key=Digit1]").ariaPressed === "true");
+  await page.keyboard.press("s");
+  await page.waitForFunction(() => document.querySelector("[data-key=KeyS]").ariaPressed === "true");
+  await page.keyboard.press("h");
+  await shown(page);
+  await page.keyboard.press("h");
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains("revealed")), false);
+  await gone(page);
+  assert.equal((await heard(page))[0], "waiting");
+  const { x, y } = await page.locator("#fullscreen").boundingBox();
+  await page.mouse.move(300, 100);
+  await shown(page);
+  await page.mouse.click(x + 20, y + 20);
+  await page.waitForFunction(() => document.fullscreenElement !== null);
+  await page.waitForFunction(() => soundContext.state === "running" && document.getElementById("controls").dataset.sound === "on");
+  await page.keyboard.press("m");
+  await page.waitForFunction(() => document.getElementById("controls").dataset.sound === "off");
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => document.getElementById("controls").dataset.sound === "on");
+});
+
+test("a screensaver never has the control", { timeout: 180000, skip: process.env.LULL_URL && "a published build has one address" }, async () => {
+  const page = await open(await inChromium(), phone, { url: `http://${steam}:${server.address().port}/` });
+  await page.evaluate(() => { hold = true; });
+  await page.waitForTimeout(200);
+  const before = await page.screenshot();
+  await page.touchscreen.tap(200, 700);
+  await page.mouse.move(100, 100);
+  await page.mouse.move(200, 750);
+  await page.mouse.click(200, 750);
+  await page.waitForTimeout(500);
+  assert.ok(before.equals(await page.screenshot()), "a pointer drew something over the piece");
+  assert.deepEqual(await page.evaluate(() => [document.querySelectorAll("button").length, document.documentElement.classList.contains("revealed")]), [0, false]);
+});
+
+// This is WebKit under an iPhone's profile, not Safari on an iPhone, so it is given what Safari lacks and has.
+test("an iPhone is told the way to the Home Screen", { timeout: 240000 }, async () => {
+  const browser = await launch(webkit, {});
+  const as = (standalone) =>
+    open(browser, devices["iPhone 15"], {
+      script: `delete Element.prototype.requestFullscreen;
+        delete Document.prototype.fullscreenEnabled;
+        Object.defineProperty(navigator, "standalone", { value: ${standalone} });`,
+    });
+  const hint = "#home-screen-hint";
+  const start = async (page) => {
+    await tapPiece(page);
+    assert.equal(await page.locator("#fullscreen").isVisible(), false);
+    await page.waitForFunction(() => document.getElementById("controls").dataset.sound === "on");
+  };
+
+  const app = await as(true);
+  await start(app);
+  assert.equal(await app.locator(hint).isVisible(), false);
+  await app.context().close();
+
+  const tab = await as(false);
+  assert.equal(await tab.locator(hint).isVisible(), false);
+  await assertBare(tab);
+  await start(tab);
+  await tapPiece(tab);
+  assert.equal(await tab.locator(hint).isVisible(), true);
+  const { x, width } = await tab.locator(hint).boundingBox();
+  assert.ok(x >= 0 && x + width <= tab.viewportSize().width);
+  await gone(tab);
+  await assertBare(tab);
+});

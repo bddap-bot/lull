@@ -88,7 +88,9 @@ Manual mode pins a catalog entry. Shuffle mode hashes `floor(UTC seconds / 3600)
 with fixed 64-bit operations. Selection is recomputed every frame, so a resumed
 browser catches up immediately. Clock synchronization is the operating system's
 responsibility. The catalog contains the forest, Dice and Ribbons. Manual selection uses keys or the
-on-screen buttons. A selection change stops the previous sound before starting
+on-screen buttons. On the web those are HTML laid over the canvas (`web/controls.js`), since a
+browser goes full screen only from its own click event; every button but full screen sends the canvas the
+matching key press, and Rust reports back what is chosen and heard. A selection change stops the previous sound before starting
 the selected piece's sound; mute persists through hourly changes. Visual and audio
 crossfades remain future work. Dice owns its simulation, shader, and synthesis
 under `src/pieces/dice/`.
@@ -98,7 +100,7 @@ under `src/pieces/dice/`.
 Steam Big Picture runs the web build as a local screensaver page. Steam owns the
 idle timer, input dismissal, running-game check and sleep; the page owns only its
 picture and sound. `data-screensaver` on the page starts sound as soon as the browser
-allows it, caps the frame rate and hides the overlay. The hourly selection is the
+allows it, caps the frame rate and never creates the controls. The hourly selection is the
 gallery's.
 
 The native `--screensaver` mode is a fullscreen launch with sound that exits on

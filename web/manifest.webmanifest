@@ -1,0 +1,9 @@
+{
+  "name": "lull",
+  "short_name": "lull",
+  "description": "Quiet original procedural places and sound.",
+  "display": "standalone",
+  "background_color": "#081321",
+  "theme_color": "#081321",
+  "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+}

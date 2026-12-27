@@ -2,21 +2,42 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#081321">
 <meta name="description" content="Quiet original procedural places and sound, made in Rust.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="lull">
 <link rel="icon" href="data:,">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <title>lull · Quiet places</title>
 <script>if(location.hostname.endsWith('.steamscreensavers.host'))document.documentElement.dataset.screensaver='';</script>
 <style>
-html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#081321;color:#cbdce8;font:16px system-ui}
+*{touch-action:none}
+html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;background:#081321;color:#cbdce8;font:16px system-ui}
 canvas{width:100%;height:100%;display:block;outline:none}#loading{position:absolute;inset:45% 0 auto;text-align:center;pointer-events:none;letter-spacing:.12em}
-[data-screensaver] #loading{display:none}[data-screensaver] canvas{cursor:none}
+[data-screensaver] #loading{display:none}canvas{cursor:none}.revealed canvas{cursor:default}
+#controls{position:fixed;z-index:1;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;border-radius:26px;background:rgba(8,16,26,.72);box-shadow:0 0 0 1px rgba(203,220,232,.18);opacity:0;visibility:hidden;transition:opacity .6s,visibility .6s}
+.revealed #controls{opacity:1;visibility:visible;transition-duration:.15s}
+#controls button{min-width:44px;height:52px;padding:0 clamp(4px,4.5vw - 10px,14px);border:0;background:none;color:#a9bccb;font:clamp(13px,3.9vw,15px) system-ui;cursor:pointer}
+#controls button[hidden]{display:none}
+#controls [aria-pressed=true]{color:#fff}
+#controls svg{display:block;width:24px;height:24px;margin:auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#controls #fullscreen{color:#fff}
+[data-sound=on] .silent,:not([data-sound=on])>button>svg>.sounding,.full .enter,:root:not(.full) .leave{display:none}
+#home-screen-hint{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);margin:0;padding:8px 14px;border-radius:18px;background:rgba(8,16,26,.72);color:#fff;font-size:14px;white-space:nowrap}
 </style>
 </head>
 <body>
 <div id="loading">Entering lull…</div>
-<canvas id="glcanvas" tabindex="0" aria-label="Quiet audiovisual places. Click or press Space for sound. M mute, F fullscreen, H hide controls, 1 forest, 2 dice, 3 ribbons, S hourly shuffle."></canvas>
+<canvas id="glcanvas" tabindex="0" aria-label="Quiet audiovisual places. Click or press Space for sound. M mute, F fullscreen, H show or hide controls, 1 forest, 2 dice, 3 ribbons, S hourly shuffle."></canvas>
+<template id="controls-template"><div id="controls" role="toolbar" aria-label="lull">
+<p id="home-screen-hint" hidden>Full screen: Share → Add to Home Screen</p>
+<button data-key="Digit1">Forest</button><button data-key="Digit2">Dice</button><button data-key="Digit3">Ribbons</button><button data-key="KeyS">Shuffle</button>
+<button data-key="KeyM" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="sounding" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="silent" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
+<button id="fullscreen" aria-label="Full screen"><svg viewBox="0 0 24 24"><path class="enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="leave" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
+</div></template>
 <noscript>This landscape needs JavaScript and WebGL.</noscript>
 <script>
 // The first one made is the one that plays the pieces.
@@ -24,6 +45,7 @@ var soundContext;
 const Context=window.AudioContext||window.webkitAudioContext;
 if(Context)window.AudioContext=function(){const made=new Context();if(!soundContext)soundContext=made;return made;};
 </script>
+<script src="controls.js"></script>
 <script src="mq_js_bundle.js"></script>
 <script>
 if('screensaver' in document.documentElement.dataset){
@@ -34,7 +56,7 @@ if('screensaver' in document.documentElement.dataset){
   let shown=0;
   window.requestAnimationFrame=function(draw){return nextFrame(function turn(now){if(now-shown<30)return nextFrame(turn);shown=now;draw(now);});};
 }
-miniquad_add_plugin({register_plugin:function(imports){imports.env.sound_seconds=function(){return soundContext?soundContext.currentTime:0;};imports.env.initial_piece=function(){return ['forest','dice','ribbons'].indexOf(new URLSearchParams(location.search).get('piece'));};imports.env.epoch_seconds=function(){return Date.now()/1000;};imports.env.screensaver_page=function(){return 'screensaver' in document.documentElement.dataset?1:0;};},on_init:function(){document.getElementById('loading').remove();},version:'0.1.0',name:'lull_clock'});
+miniquad_add_plugin({register_plugin:function(imports){imports.env.sound_seconds=function(){return soundContext?soundContext.currentTime:0;};imports.env.initial_piece=function(){return ['forest','dice','ribbons'].indexOf(new URLSearchParams(location.search).get('piece'));};imports.env.epoch_seconds=function(){return Date.now()/1000;};imports.env.gallery_changed=function(piece,shuffle,sound){if(window.galleryChanged)window.galleryChanged(piece,shuffle,sound);};imports.env.screensaver_page=function(){return 'screensaver' in document.documentElement.dataset?1:0;};},on_init:function(){document.getElementById('loading').remove();},version:'0.1.0',name:'lull_clock'});
 load('lull.wasm');
 </script>
 </body>

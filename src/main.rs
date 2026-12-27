@@ -13,6 +13,15 @@ extern "C" {
     fn screensaver_page() -> i32;
     fn initial_piece() -> i32;
     fn sound_seconds() -> f64;
+    fn gallery_changed(piece: i32, shuffle: i32, sound: i32);
+}
+/// `web/controls.js` reads these by number.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Sound {
+    /// Nobody has chosen yet; a browser lets no page start sound unasked.
+    Waiting = 0,
+    On = 1,
+    Off = 2,
 }
 /// The clock that sound plays by, which a browser holds until a gesture.
 fn sound_clock() -> f64 {
@@ -68,7 +77,8 @@ async fn main() {
     let args: Vec<String> = std::env::args().collect();
     let screensaver = screensaver();
     let native = !cfg!(target_arch = "wasm32");
-    let mut clean = screensaver || args.iter().any(|x| x == "--clean");
+    // The web page has controls of its own.
+    let mut clean = !native || screensaver || args.iter().any(|x| x == "--clean");
     let offset = if args.iter().any(|x| x == "--elk-preview") {
         85.
     } else {
@@ -111,9 +121,8 @@ async fn main() {
     let mut manual = initial.max(0) as usize;
     // The piece heard, and when on the sound's clock it began.
     let mut active: Option<(usize, f64)> = None;
-    let mut playing = false;
+    let mut sound = Sound::Waiting;
     let mut sound_moved = (sound_clock(), f64::NEG_INFINITY);
-    let mut started = false;
     let mut shuffle = initial < 0;
     let mut full = screensaver;
     #[cfg(target_os = "linux")]
@@ -124,7 +133,9 @@ async fn main() {
     let began = get_time();
     let mut mouse_previous = mouse_position();
     loop {
-        show_mouse(!clean);
+        if native {
+            show_mouse(!clean);
+        }
         let t = get_time() - began;
         #[cfg(target_os = "linux")]
         if let Some(metrics) = &mut metrics {
@@ -157,16 +168,21 @@ async fn main() {
         } else {
             None
         };
-        let interaction = pointer.is_some() || is_key_pressed(KeyCode::Space);
         let auto = (native || screensaver) && !args.iter().any(|x| x == "--mute");
         if is_key_pressed(KeyCode::M) {
-            started = true;
-            playing = !playing;
-        } else if (!started && auto) || (!playing && interaction) {
-            started = true;
-            playing = true;
+            sound = if sound == Sound::On {
+                Sound::Off
+            } else {
+                Sound::On
+            };
+        } else if (sound == Sound::Waiting && auto)
+            || is_key_pressed(KeyCode::Space)
+            // On the web a touch also shows the controls, so it leaves a chosen silence alone.
+            || (pointer.is_some() && (native || sound == Sound::Waiting))
+        {
+            sound = Sound::On;
         }
-        if is_key_pressed(KeyCode::H) {
+        if native && is_key_pressed(KeyCode::H) {
             clean = !clean;
         }
         if is_key_pressed(KeyCode::S) {
@@ -182,7 +198,7 @@ async fn main() {
                 manual = i;
             }
         }
-        if is_key_pressed(KeyCode::F) {
+        if native && is_key_pressed(KeyCode::F) {
             full = !full;
             set_fullscreen(full);
         }
@@ -191,7 +207,11 @@ async fn main() {
         } else {
             manual
         };
-        let requested = playing.then_some(selected);
+        #[cfg(target_arch = "wasm32")]
+        unsafe {
+            gallery_changed(selected as i32, shuffle as i32, sound as i32);
+        }
+        let requested = (sound == Sound::On).then_some(selected);
         if active.map(|(i, _)| i) != requested {
             if let Some((i, _)) = active {
                 match lull::PIECES[i] {
@@ -242,7 +262,7 @@ async fn main() {
             };
             let audio = if matches!(sounds.get(selected), Some(None)) {
                 "Audio unavailable"
-            } else if playing {
+            } else if sound == Sound::On {
                 "Sound on · M mute"
             } else {
                 "Click / Space for sound · M toggle"

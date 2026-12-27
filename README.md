@@ -19,10 +19,16 @@ sixteen circling bodies, which strike a soft string whenever a ribbon turns over
 
 The gallery is at <https://bddap-bot.github.io/lull/>.
 
-Click or press Space to start sound in a browser. Volume is deliberately modest.
-Press **M** to toggle sound, **F** for fullscreen, **H** to hide the overlay,
+Touch, click or press Space to start sound in a browser. Volume is deliberately modest.
+There, a touch or a move of the mouse shows the controls for three seconds: the pieces, hourly
+shuffle, sound and full screen. A native window shows them until **H** hides them. The screen stays awake while the page is full screen.
+
+An iPhone lets no page go full screen. There, add lull to the Home Screen from Safari's
+Share menu and open it from its icon: it runs without the browser's bars.
+
+Press **M** to toggle sound, **F** for fullscreen, **H** to show or hide the controls,
 **1** to select the forest, **2** for Dice, **3** for Ribbons, or **S** for hourly shuffle.
-The buttons also work with a mouse or touch. Native **Escape** exits.
+Native **Escape** exits.
 
 Shuffle uses a fixed integer hash of the UTC hour. Clients with the same catalog
 and correct clocks select the same piece at each hour boundary. Every piece participates. A new catalog may change the sequence.
@@ -41,9 +47,9 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-`--screensaver` opens fullscreen, starts quiet audio, hides the overlay, and exits
+`--screensaver` opens fullscreen, starts quiet audio, hides the controls, and exits
 on keyboard or pointer activity after a two-second grace period.
-`--mute` suppresses automatic native playback. `--clean` hides the overlay.
+`--mute` suppresses automatic native playback. `--clean` hides the controls.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
 `--measure` reports frame intervals and memory every 30 seconds.
 `--forest`, `--dice` or `--ribbons` opens that piece; in a browser, `?piece=forest` and so on.
@@ -56,6 +62,14 @@ python3 -m http.server --directory dist 8000
 
 Open `http://localhost:8000`. The Pages workflow builds the same Rust source and
 publishes the static site on every push to `main`.
+
+### Browser tests
+
+With a build in `dist`, `npm test` goes full screen and back by touch in Chromium, uses the
+other controls and the keyboard, and checks what an iPhone is shown in WebKit. It needs
+Node 22 or later, `npm ci`, and once
+`npx playwright-core install --with-deps chromium webkit`. `LULL_URL` points it at a
+published build instead, such as the live gallery.
 
 ### Browser frame rate
 
@@ -93,8 +107,8 @@ cp dist/* ~/.steam/root/config/uioverrides/screensavers/lull/
 ```
 
 Choose it under Settings → Customization → Screensaver. Served by Steam, the page
-draws at the display's full resolution, up to 30 frames a second, and hides the
-overlay. Its sound starts wherever the browser lets a page play without a click.
+draws at the display's full resolution, up to 30 frames a second, and has no
+controls. Its sound starts wherever the browser lets a page play without a click.
 Steam does not: allow it over Steam's DevTools port with a `Runtime.evaluate` that sets
 `userGesture` and dispatches a `touchstart` event on the document.
 

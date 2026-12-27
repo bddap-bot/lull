@@ -26,6 +26,9 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --locked --release
       - run: sh scripts/build-web.sh
+      - run: npm ci
+      - run: npx playwright-core install --with-deps chromium webkit
+      - run: npm test
       - name: Refuse a build that does not run, as a web page or in Steam
         run: |
           python3 -m http.server --directory dist 8000 &

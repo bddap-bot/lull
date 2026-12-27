@@ -63,12 +63,18 @@ impl Dice {
         clear_background(Color::new(0.018, 0.028, 0.048, 1.));
         let w = screen_width();
         let h = screen_height();
-        let world_height = 4.8_f32.max(8.4 * h / w);
+        // The dance is wider than it is high, so a tall screen sees it from an eye lying on its side.
+        let (across, up, roll) = if h > w {
+            (4.8, 8.4, std::f32::consts::FRAC_PI_2)
+        } else {
+            (8.4, 4.8, 0.)
+        };
+        let world_height = (across * h / w).max(up);
         self.material.set_uniform("Resolution", vec2(w, h));
         self.material.set_uniform("WorldHeight", world_height);
         self.material
             .set_uniform("Time", ((self.time * 0.27) % std::f64::consts::TAU) as f32);
-        let view = Quat::from_rotation_z(0.12)
+        let view = Quat::from_rotation_z(0.12 + roll)
             * Quat::from_rotation_x(-0.22)
             * Quat::from_rotation_y(0.24);
         let mut bodies = self.dance.render_bodies();
