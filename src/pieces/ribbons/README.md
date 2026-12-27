@@ -11,9 +11,7 @@ of a ribbon lying over the newer are the sketch's. These differ:
 
 - The sketch pulled once per drawn frame, so its motion depended on the frame rate. Here it takes
   60 steps a second, the rate of the usual display, and glides between them on any other.
-- The orbits are a third nearer to round and the view a quarter wider, so that no ribbon is cut
-  off by the edge of the screen.
-- The ribbons span at most three tenths of the circle of hues, not four, and muddy one another less.
+- The view is 14 % wider, so that fewer of the longer orbits leave the screen.
 - The sketch drew new hues at each start. Here the ribbons' hues come round in 48 minutes and the
   background's in 36, too slowly to see, so one long run passes through the sketch's many moods.
 - Six to nine of the fifteen neighboring pairs always circle opposite ways. A draw where

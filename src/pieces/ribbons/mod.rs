@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use lull::ribbons_audio::{pitches, strike, string};
-use lull::ribbons_orbits::{shown, Orbits, BODIES, PAIRS, REACH, TRAIL};
+use lull::ribbons_orbits::{shown, Orbits, BODIES, PAIRS, RADIUS, TRAIL};
 use macroquad::audio::{load_sound_from_bytes, play_sound, stop_sound, PlaySoundParams, Sound};
 use macroquad::experimental::coroutines::start_coroutine;
 use macroquad::prelude::*;
@@ -12,6 +12,8 @@ use miniquad::{
     VertexAttribute, VertexFormat,
 };
 
+/// Half the height of the view.
+const REACH: f32 = 1.25 * RADIUS as f32;
 const ALPHA: f32 = 0.5;
 /// Where a ribbon twists, which makes its folds glow.
 const TWIST_ALPHA: f32 = 0.92;
@@ -121,7 +123,7 @@ impl Ribbons {
         let [r, g, b] = shown(ground, 0.38, 0.33);
         clear_background(Color::new(r, g, b, 1.));
         let (w, h) = (screen_width(), screen_height());
-        let scale = vec2((h / w).min(1.), (w / h).min(1.)) / REACH as f32;
+        let scale = vec2((h / w).min(1.), (w / h).min(1.)) / REACH;
 
         let trail: Vec<[Corner; BODIES]> = self
             .orbits

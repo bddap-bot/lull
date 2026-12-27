@@ -9,12 +9,10 @@ pub const PAIRS: usize = BODIES - 1;
 pub const TRAIL: usize = 200;
 /// The radius of the average orbit.
 pub const RADIUS: f64 = 1000.;
-/// No orbit goes farther.
-pub const REACH: f64 = 1.36 * RADIUS;
 const STEP: f64 = 1. / 60.;
 /// The pull is as strong at any distance.
 const PULL: f64 = 60.;
-const VARY: f64 = 65.;
+const VARY: f64 = 100.;
 /// Seconds in which the ribbons' hues, how far they spread, and the background's hue come round.
 const HUE: f64 = 2900.;
 const SPREAD: f64 = 1130.;
@@ -167,7 +165,7 @@ impl Orbits {
 
     /// Each body has a hue of its own, and each step a slightly different shade of it.
     fn color(&mut self, body: usize) -> [f32; 3] {
-        let run = 0.25 + 0.05 * (TAU * (self.spread + self.turns(SPREAD))).sin();
+        let run = 0.3 + 0.1 * (TAU * (self.spread + self.turns(SPREAD))).sin();
         let hue = self.hue + self.turns(HUE) + run * body as f64 / PAIRS as f64;
         let mut shade = |x: f64| x + self.random.within(0.008);
         shown(shade(hue), shade(0.5), shade(0.5))
@@ -235,7 +233,7 @@ mod tests {
             orbits.step();
             orbits.moments.clear();
             for body in &orbits.bodies {
-                assert!((0.5 * RADIUS..REACH).contains(&body.place.length()));
+                assert!((0.3 * RADIUS..1.6 * RADIUS).contains(&body.place.length()));
             }
         }
         for (body, before) in orbits.bodies.iter().zip(before) {
@@ -251,7 +249,6 @@ mod tests {
             for step in 0..600 * 60 {
                 orbits.moments.clear();
                 orbits.step();
-                assert!(orbits.bodies.iter().all(|b| b.place.length() < REACH));
                 for moment in &orbits.moments {
                     if let Moment::Fold { touch, place, .. } = moment {
                         assert!((0. ..=1.).contains(touch) && place.is_finite());
