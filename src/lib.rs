@@ -6,12 +6,18 @@ pub mod dice_audio;
 #[path = "pieces/dice/physics.rs"]
 pub mod dice_physics;
 
+#[path = "pieces/ribbons/audio.rs"]
+pub mod ribbons_audio;
+#[path = "pieces/ribbons/orbits.rs"]
+pub mod ribbons_orbits;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Piece {
     Forest,
     Dice,
+    Ribbons,
 }
-pub const PIECES: &[Piece] = &[Piece::Forest, Piece::Dice];
+pub const PIECES: &[Piece] = &[Piece::Forest, Piece::Dice, Piece::Ribbons];
 
 pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {
     if count == 0 {
@@ -48,6 +54,16 @@ mod tests {
             vec![2, 2, 4, 2, 6, 3, 3, 2]
         );
         assert_eq!(hourly_piece(u64::MAX, 1), Some(0));
+    }
+    #[test]
+    fn every_day_shows_every_piece() {
+        for day in 0..365 {
+            let hours = (day * 24..(day + 1) * 24).map(|h| h * 3600);
+            let shown: Vec<_> = hours
+                .map(|start| hourly_piece(start, PIECES.len()).unwrap())
+                .collect();
+            assert!((0..PIECES.len()).all(|piece| shown.contains(&piece)));
+        }
     }
     #[test]
     fn elk_is_brief_and_infrequent() {

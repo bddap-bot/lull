@@ -12,17 +12,20 @@ The second is **[Dice · Inner light](src/pieces/dice/README.md)**: five slowly
 tumbling Platonic solids, carved edge frames, mirrored interiors and a quiet
 glass-like synthesized soundscape.
 
+The third is **[Ribbons](src/pieces/ribbons/README.md)**: translucent ribbons strung between
+sixteen circling bodies, which strike a soft string whenever a ribbon turns over.
+
 ## Visit and controls
 
 The gallery is at <https://bddap-bot.github.io/lull/>.
 
 Click or press Space to start sound in a browser. Volume is deliberately modest.
 Press **M** to toggle sound, **F** for fullscreen, **H** to hide the overlay,
-**1** to select the forest, **2** for Dice, or **S** for hourly shuffle.
-The Forest and Dice buttons also work with a mouse or touch. Native **Escape** exits.
+**1** to select the forest, **2** for Dice, **3** for Ribbons, or **S** for hourly shuffle.
+The buttons also work with a mouse or touch. Native **Escape** exits.
 
 Shuffle uses a fixed integer hash of the UTC hour. Clients with the same catalog
-and correct clocks select the same piece at each hour boundary. Both places participate. A new catalog may change the sequence.
+and correct clocks select the same piece at each hour boundary. Every piece participates. A new catalog may change the sequence.
 
 ## Build
 
@@ -43,7 +46,7 @@ on keyboard or pointer activity after a two-second grace period.
 `--mute` suppresses automatic native playback. `--clean` hides the overlay.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
 `--measure` reports frame intervals and memory every 30 seconds.
-`--forest` or `--dice` opens that piece; in a browser, `?piece=forest` or `?piece=dice`.
+`--forest`, `--dice` or `--ribbons` opens that piece; in a browser, `?piece=forest` and so on.
 
 ```sh
 rustup target add wasm32-unknown-unknown

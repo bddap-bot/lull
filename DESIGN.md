@@ -79,12 +79,15 @@ The audio loop combines filtered seeded noise for wind, louder and brighter in a
 bubble oscillators. A two-second overlap smooths the loop seam. It is synthesized
 at startup, never fetched. Output has a conservative gain and an explicit mute.
 
+Ribbons has no loop: its motion strikes single strings, loaded when the piece is first shown,
+and stays silent while a browser holds the sound's clock.
+
 ## Selection and scheduling
 
 Manual mode pins a catalog entry. Shuffle mode hashes `floor(UTC seconds / 3600)`
 with fixed 64-bit operations. Selection is recomputed every frame, so a resumed
 browser catches up immediately. Clock synchronization is the operating system's
-responsibility. The catalog contains the forest and Dice. Manual selection uses keys or the
+responsibility. The catalog contains the forest, Dice and Ribbons. Manual selection uses keys or the
 on-screen buttons. A selection change stops the previous sound before starting
 the selected piece's sound; mute persists through hourly changes. Visual and audio
 crossfades remain future work. Dice owns its simulation, shader, and synthesis

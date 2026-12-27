@@ -32,7 +32,7 @@ jobs:
           sleep 2
           steam=uioverride-lull.steamscreensavers.host
           for host in localhost $steam; do
-            for piece in forest dice; do
+            for piece in forest dice ribbons; do
               node scripts/measure-web.mjs --url "http://$host:8000/?piece=$piece" --size 320x180 --seconds 10 google-chrome -- \
                 --headless=new --no-sandbox --use-angle=swiftshader --enable-unsafe-swiftshader \
                 --host-resolver-rules="MAP $steam 127.0.0.1"

@@ -95,6 +95,7 @@ async fn main() {
             .await
             .ok(),
     ];
+    let mut ribbons = pieces::ribbons::Ribbons::new(epoch() / 3600);
     #[cfg(target_arch = "wasm32")]
     let initial = unsafe { initial_piece() };
     #[cfg(not(target_arch = "wasm32"))]
@@ -102,6 +103,8 @@ async fn main() {
         0
     } else if args.iter().any(|x| x == "--dice") {
         1
+    } else if args.iter().any(|x| x == "--ribbons") {
+        2
     } else {
         -1
     };
@@ -109,6 +112,7 @@ async fn main() {
     // The piece heard, and when on the sound's clock it began.
     let mut active: Option<(usize, f64)> = None;
     let mut playing = false;
+    let mut sound_moved = (sound_clock(), f64::NEG_INFINITY);
     let mut started = false;
     let mut shuffle = initial < 0;
     let mut full = screensaver;
@@ -168,7 +172,10 @@ async fn main() {
         if is_key_pressed(KeyCode::S) {
             shuffle = true;
         }
-        for (i, key) in [KeyCode::Key1, KeyCode::Key2].iter().enumerate() {
+        for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3]
+            .iter()
+            .enumerate()
+        {
             let clicked = !clean && pointer.is_some_and(|p| picker_rect(i).contains(p));
             if is_key_pressed(*key) || clicked {
                 shuffle = false;
@@ -187,12 +194,17 @@ async fn main() {
         let requested = playing.then_some(selected);
         if active.map(|(i, _)| i) != requested {
             if let Some((i, _)) = active {
-                if let Some(sound) = &sounds[i] {
-                    stop_sound(sound);
+                match lull::PIECES[i] {
+                    lull::Piece::Ribbons => ribbons.hush(),
+                    _ => {
+                        if let Some(sound) = &sounds[i] {
+                            stop_sound(sound);
+                        }
+                    }
                 }
             }
             if let Some(i) = requested {
-                if let Some(sound) = &sounds[i] {
+                if let Some(Some(sound)) = sounds.get(i) {
                     play_sound(
                         sound,
                         PlaySoundParams {
@@ -209,6 +221,18 @@ async fn main() {
                 forest.draw(t + offset, active.map(|(_, began)| sound_clock() - began))
             }
             lull::Piece::Dice => dice.draw(get_frame_time()),
+            lull::Piece::Ribbons => {
+                // Notes struck while a browser holds its sound would all ring at once later.
+                // The sound's clock may stand still for a few frames as it plays.
+                let now = sound_clock();
+                if now != sound_moved.0 {
+                    sound_moved = (now, t);
+                }
+                ribbons.draw(
+                    get_frame_time(),
+                    active.is_some() && t - sound_moved.1 < 0.3,
+                );
+            }
         }
         if !clean {
             let mode = if shuffle {
@@ -216,7 +240,7 @@ async fn main() {
             } else {
                 "Selected piece"
             };
-            let audio = if sounds[selected].is_none() {
+            let audio = if matches!(sounds.get(selected), Some(None)) {
                 "Audio unavailable"
             } else if playing {
                 "Sound on · M mute"
@@ -226,24 +250,34 @@ async fn main() {
             let footer = "S Shuffle   F Fullscreen   H Hide";
             let status = format!("{mode}   {audio}");
             let font_size = (screen_width() / 34.0).clamp(10.0, 18.0);
-            let title = if selected == 0 {
-                "MOONLIT FOREST"
-            } else {
-                "DICE · INNER LIGHT"
+            let title = match lull::PIECES[selected] {
+                lull::Piece::Forest => "MOONLIT FOREST",
+                lull::Piece::Dice => "DICE · INNER LIGHT",
+                lull::Piece::Ribbons => "RIBBONS",
             };
             // Atlas growth must happen before any glyph using the old texture is queued.
             for (text, size) in [
                 ("lull", 30),
                 (title, 16),
-                ("1  Forest 2  Dice", 20),
+                ("1  Forest 2  Dice 3  Ribbons", 20),
                 (footer, font_size as u16),
                 (&status, font_size as u16),
             ] {
                 measure_text(text, None, size, 1.);
             }
-            draw_text("lull", 35., 48., 30., Color::new(0.85, 0.91, 0.95, 0.85));
-            draw_text(title, 36., 73., 16., Color::new(0.65, 0.76, 0.84, 0.8));
-            for (i, label) in ["1  Forest", "2  Dice"].iter().enumerate() {
+            let pale = lull::PIECES[selected] == lull::Piece::Ribbons;
+            let ink = |light| {
+                if pale {
+                    Color::new(0.06, 0.10, 0.15, 0.9)
+                } else {
+                    light
+                }
+            };
+            let heading = ink(Color::new(0.85, 0.91, 0.95, 0.85));
+            draw_text("lull", 35., 48., 30., heading);
+            let subheading = ink(Color::new(0.65, 0.76, 0.84, 0.8));
+            draw_text(title, 36., 73., 16., subheading);
+            for (i, label) in ["1  Forest", "2  Dice", "3  Ribbons"].iter().enumerate() {
                 let r = picker_rect(i);
                 draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.06, 0.10, 0.15, 0.9));
                 if selected == i {
