@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # The newest that the pinned Playwright installs browsers on.
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -26,9 +26,12 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --locked --release
       - run: sh scripts/build-web.sh
-      - run: npm ci
-      - run: npx playwright-core install --with-deps chromium webkit
+      # Only a failed test holds a build back, not a browser that would not install.
+      - run: npm ci && npx playwright-core install --with-deps chromium webkit
+        id: browsers
+        continue-on-error: true
       - run: npm test
+        if: steps.browsers.outcome == 'success'
       - name: Refuse a build that does not run, as a web page or in Steam
         run: |
           python3 -m http.server --directory dist 8000 &
