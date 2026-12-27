@@ -4,6 +4,7 @@ const WARM_UP_SECONDS: f64 = 2.;
 const SAMPLE_SECONDS: f64 = 30.;
 
 pub struct Metrics {
+    first_frame: bool,
     sample_ends: f64,
     query: u32,
     pending: bool,
@@ -69,6 +70,7 @@ impl Metrics {
             eprintln!("GPU timing unavailable: timer queries unsupported");
         }
         Self {
+            first_frame: true,
             sample_ends: WARM_UP_SECONDS + SAMPLE_SECONDS,
             query,
             pending: false,
@@ -106,6 +108,8 @@ impl Metrics {
         }
         if t >= self.sample_ends {
             eprintln!("Sample ending at {t:.0} s");
+            let (width, height) = miniquad::window::screen_size();
+            eprintln!("Drawing buffer: {width}x{height}");
             for (label, values) in [
                 ("Frame interval", &mut self.frames),
                 ("CPU scene submission", &mut self.cpu),
@@ -115,10 +119,12 @@ impl Metrics {
                 if !values.is_empty() {
                     values.sort_by(f32::total_cmp);
                     eprintln!(
-                        "{label}: {} samples; mean {:.3} ms; p95 {:.3} ms; max {:.3} ms",
+                        "{label}: {} samples; mean {:.3} ms; median {:.3} ms; p95 {:.3} ms; p99 {:.3} ms; max {:.3} ms",
                         values.len(),
                         values.iter().sum::<f32>() / values.len() as f32,
+                        (values[values.len() / 2] + values[(values.len() - 1) / 2]) / 2.,
                         values[values.len() * 95 / 100],
+                        values[values.len() * 99 / 100],
                         values[values.len() - 1]
                     );
                     values.clear();
@@ -139,6 +145,14 @@ impl Metrics {
         self.cpu_started = thread_seconds();
     }
     pub fn end(&mut self, t: f64) {
+        if self.first_frame {
+            unsafe { get_internal_gl().flush() };
+            eprintln!(
+                "First scene submitted: {:.3} ms since runtime start",
+                get_time() * 1000.0
+            );
+            self.first_frame = false;
+        }
         if t < WARM_UP_SECONDS {
             return;
         }

@@ -90,6 +90,15 @@ printed is the GPU you mean to measure.
 whether memory and frame rate hold. Pick a piece in the URL, or the hour may change it. Memory is what each
 process holds, read on Linux, without what a graphics card holds of its own.
 
+For comparisons, `--epoch 1700000000` starts every page at the same hour, then lets
+its clock advance normally; this keeps the Ribbons seed consistent between builds.
+`--jsonl samples.jsonl` appends raw frame and script intervals, GPU pass counters,
+process memory and the time until the first frame is submitted. Times are in
+milliseconds, except GPU elapsed totals in nanoseconds; memory is in MiB. GPU pass data requires
+`--cost`.
+The printed interval summary includes mean, median, p95, p99 and maximum.
+Startup measures submission, not when a physical display first shows the frame.
+
 Intervals stop at the display's refresh, so compare two builds with `--cost`. It lifts
 the limit and splits each shader program's GPU time into vertices, covering pixels
 (fill) and computing their color (shader), then compares sound off with sound on.

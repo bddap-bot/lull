@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -12,6 +12,8 @@ const usage = `usage: measure-web.mjs [options] CHROMIUM [-- CHROMIUM_FLAG...]
   --size WxH      drawing size, repeatable (default: 1280x720 and 1920x1080)
   --seconds N     length of each sample (default: 30)
   --samples N     samples of each size, one after another in one page (default: 1)
+  --jsonl FILE    append raw samples and startup measurements
+  --epoch N       start at these nonnegative Unix seconds, then advance normally
   --cost          break the frame's cost down instead, without a frame-rate limit`;
 
 const { values: options, positionals } = parseArgs({
@@ -22,15 +24,19 @@ const { values: options, positionals } = parseArgs({
     seconds: { type: "string", default: "30" },
     samples: { type: "string", default: "1" },
     cost: { type: "boolean", default: false },
+    jsonl: { type: "string" },
+    epoch: { type: "string" },
   },
 });
 const [chromium, ...chromiumFlags] = positionals;
 const seconds = Number(options.seconds);
 const sampleCount = Number(options.samples);
+const epoch = options.epoch === undefined ? undefined : Number(options.epoch);
 if (
   !chromium ||
   !(seconds > 0) ||
   !(Number.isInteger(sampleCount) && sampleCount > 0) ||
+  (epoch !== undefined && (!(epoch >= 0) || !Number.isFinite(new Date(epoch * 1000).getTime()))) ||
   !options.size.every((size) => /^[1-9]\d*x[1-9]\d*$/.test(size))
 ) {
   console.error(usage);
@@ -151,7 +157,7 @@ async function openPage({ width, height, flags, inject }) {
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: inject });
   const { errorText } = await page.send("Page.navigate", { url: options.url });
   if (errorText) throw new Error(`${options.url}: ${errorText}`);
-  for (let tries = 0; !(await page.evaluate("globalThis.lullFrames > 60")); tries++) {
+  for (let tries = 0; !(await page.evaluate("globalThis.lullFrames > 60 && Number.isFinite(globalThis.lullFirstFrame)")); tries++) {
     const error = await page.evaluate("globalThis.lullError");
     if (error) throw new Error(error);
     if (tries === 600) throw new Error("the page drew no frames");
@@ -159,14 +165,24 @@ async function openPage({ width, height, flags, inject }) {
   }
   const drawn = await page.evaluate("[lullGl.drawingBufferWidth, lullGl.drawingBufferHeight]");
   if (drawn[0] !== width || drawn[1] !== height) throw new Error(`the page drew at ${drawn.join("x")}`);
+  page.startup = await page.evaluate("globalThis.lullFirstFrame");
+  page.variant = await page.evaluate("globalThis.lullVariant");
+  page.size = [width, height];
   return page;
 }
 
-function instrument(variant) {
+function instrument(variant, epoch) {
+  if (epoch !== undefined) {
+    const began = performance.now();
+    Date.now = () => Math.floor(epoch * 1000 + performance.now() - began);
+  }
   globalThis.lullFrames = 0;
+  globalThis.lullVariant = variant ?? "refresh limited";
   const intervals = [];
   const work = [];
   let last;
+  let framebuffer = null;
+  let drew = false;
   const nextFrame = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (draw) =>
     nextFrame((now) => {
@@ -175,26 +191,33 @@ function instrument(variant) {
       lullFrames++;
       const began = performance.now();
       draw(now);
+      if (drew) globalThis.lullFirstFrame ??= performance.now();
       closeQuery();
       work.push(performance.now() - began);
       if (variant) collect();
     });
 
   const getContext = HTMLCanvasElement.prototype.getContext;
+  const bindFramebuffer = WebGLRenderingContext.prototype.bindFramebuffer;
+  WebGLRenderingContext.prototype.bindFramebuffer = function (target, next) {
+    framebuffer = next;
+    return bindFramebuffer.call(this, target, next);
+  };
   HTMLCanvasElement.prototype.getContext = function (...args) {
     globalThis.lullGl = getContext.apply(this, args);
+    const instancing = lullGl.getExtension("ANGLE_instanced_arrays");
+    const drawElements = instancing.drawElementsInstancedANGLE;
+    instancing.drawElementsInstancedANGLE = function (mode, vertices, type, offset, instances) {
+      if (framebuffer === null) drew = true;
+      if (variant) count(vertices * instances);
+      drawElements.call(this, mode, vertices, type, offset, instances);
+    };
     if (variant) {
       timer = lullGl.getExtension("EXT_disjoint_timer_query");
       if (!timer) {
         globalThis.lullError = "this browser offers no GPU timer queries";
         throw new Error(lullError);
       }
-      const instancing = lullGl.getExtension("ANGLE_instanced_arrays");
-      const drawElements = instancing.drawElementsInstancedANGLE;
-      instancing.drawElementsInstancedANGLE = function (mode, vertices, type, offset, instances) {
-        count(vertices * instances);
-        drawElements.call(this, mode, vertices, type, offset, instances);
-      };
     }
     return lullGl;
   };
@@ -284,7 +307,9 @@ function summary(values) {
   const sorted = [...values].sort((a, b) => a - b);
   const at = (q) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
   const mean = sorted.reduce((sum, value) => sum + value, 0) / sorted.length;
-  return { mean, p95: at(0.95), max: sorted.at(-1) };
+  const middle = 0.5 * sorted.length;
+  const median = (sorted[Math.floor(middle)] + sorted[Math.ceil(middle) - 1]) / 2;
+  return { mean, median, p95: at(0.95), p99: at(0.99), max: sorted.at(-1) };
 }
 const SETTLE_MILLISECONDS = 3000;
 const ms = (value) => value.toFixed(2);
@@ -313,27 +338,32 @@ async function sample(page) {
     const type = name.split(" ")[0];
     result.cpu[type] = (result.cpu[type] ?? 0) + (time - (before[name] ?? 0)) / elapsed;
   }
+  result.memory = await page.residentMebibytes();
+  if (options.jsonl) appendFileSync(options.jsonl, JSON.stringify({
+    url: options.url, epoch, size: page.size, variant: page.variant, startup: page.startup,
+    ...result,
+  }) + "\n");
   return result;
 }
 
 async function frameIntervals() {
   let headed = false;
   for (const [width, height] of sizes) {
-    const page = await openPage({ width, height, flags: [], inject: `(${instrument})()` });
+    const page = await openPage({ width, height, flags: [], inject: `(${instrument})(undefined, ${epoch})` });
     await describe(page);
     await page.click();
     await sleep(SETTLE_MILLISECONDS);
     if (!headed) {
-      console.log("| Size | Frames | Interval mean ms | p95 ms | max ms | fps | Script ms | Memory MiB |");
-      console.log("| --- | --- | --- | --- | --- | --- | --- | --- |");
+      console.log("| Size | Frames | Interval mean ms | median | p95 | p99 | max | fps | Script ms | First frame submitted ms | Memory MiB |");
+      console.log("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
       headed = true;
     }
     for (let taken = 0; taken < sampleCount; taken++) {
-      const { intervals, work } = await sample(page);
-      const { mean, p95, max } = summary(intervals);
-      const memory = Object.entries(await page.residentMebibytes()).map(([type, held]) => `${type} ${held.toFixed(0)}`);
+      const { intervals, work, memory: resident } = await sample(page);
+      const { mean, median, p95, p99, max } = summary(intervals);
+      const memory = Object.entries(resident).map(([type, held]) => `${type} ${held.toFixed(0)}`);
       console.log(
-        `| ${width}x${height} | ${intervals.length} | ${ms(mean)} | ${ms(p95)} | ${ms(max)} | ${(1000 / mean).toFixed(1)} | ${ms(summary(work).mean)} | ${memory.join(", ")} |`,
+        `| ${width}x${height} | ${intervals.length} | ${ms(mean)} | ${ms(median)} | ${ms(p95)} | ${ms(p99)} | ${ms(max)} | ${(1000 / mean).toFixed(1)} | ${ms(summary(work).mean)} | ${ms(page.startup)} | ${memory.join(", ")} |`,
       );
     }
     await page.close();
@@ -345,7 +375,7 @@ async function costs() {
   for (const [width, height] of sizes) {
     const samples = {};
     for (const variant of ["as shipped", "flat shaders", "no fill", "sound on"]) {
-      const inject = `(${instrument})(${JSON.stringify(variant)})`;
+      const inject = `(${instrument})(${JSON.stringify(variant)}, ${epoch})`;
       const page = await openPage({ width, height, flags, inject });
       await describe(page);
       if (variant === "sound on") await page.click();
