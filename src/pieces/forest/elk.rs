@@ -40,7 +40,7 @@ fn track(x: f32) -> f32 {
 /// Which of its visits it is on, and for how many seconds.
 fn visit(seconds: f64) -> Option<(u64, f32)> {
     let since = seconds - FIRST;
-    (since >= 0.).then(|| ((since / EVERY) as u64, (since % EVERY) as f32))
+    (since >= 0.).then_some(((since / EVERY) as u64, (since % EVERY) as f32))
 }
 
 /// The integral of `smoothstep(0., 1., x)`.
