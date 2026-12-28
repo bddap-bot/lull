@@ -32,6 +32,7 @@ pub struct Ribbons {
     pipeline: Pipeline,
     bindings: Bindings,
     vertices: Vec<Corner>,
+    trail: Vec<[Corner; BODIES]>,
 }
 
 impl Ribbons {
@@ -88,6 +89,7 @@ impl Ribbons {
                 images: vec![],
             },
             vertices: vec![],
+            trail: Vec::with_capacity(TRAIL + 1),
         }
     }
 
@@ -125,23 +127,21 @@ impl Ribbons {
         let (w, h) = (screen_width(), screen_height());
         let scale = vec2((h / w).min(1.), (w / h).min(1.)) / REACH;
 
-        let trail: Vec<[Corner; BODIES]> = self
-            .orbits
-            .shown()
-            .map(|(age, records)| {
-                // What is older lies on top.
-                let depth = 0.9 - 1.8 * age / TRAIL as f32;
-                records.map(|record| {
-                    let at = record.place.as_vec2() * scale;
-                    let [r, g, b] = record.color;
-                    [at.x, at.y, depth, r, g, b, ALPHA]
-                })
+        self.trail.clear();
+        self.trail.extend(self.orbits.shown().map(|(age, records)| {
+            // What is older lies on top.
+            let depth = 0.9 - 1.8 * age / TRAIL as f32;
+            records.map(|record| {
+                let at = record.place.as_vec2() * scale;
+                let [r, g, b] = record.color;
+                [at.x, at.y, depth, r, g, b, ALPHA]
             })
-            .collect();
+        }));
         self.vertices.clear();
         for a in 0..PAIRS {
-            for pair in trail.windows(2) {
-                let [newer, older] = [pair[0], pair[1]].map(|row| [row[a], row[a + 1]]);
+            for pair in self.trail.windows(2) {
+                let newer = [pair[0][a], pair[0][a + 1]];
+                let older = [pair[1][a], pair[1][a + 1]];
                 self.vertices.extend(sweep(newer, older));
             }
         }
