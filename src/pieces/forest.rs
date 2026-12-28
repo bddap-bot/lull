@@ -243,6 +243,13 @@ impl Forest {
                 fragment: include_str!("../../web/sky.frag"),
             },
             MaterialParams {
+                #[cfg(target_arch = "wasm32")]
+                pipeline_params: miniquad::PipelineParams {
+                    depth_test: miniquad::Comparison::LessOrEqual,
+                    // The GL backend enables depth testing only with depth writes.
+                    depth_write: true,
+                    ..Default::default()
+                },
                 uniforms: vec![
                     UniformDesc::new("Time", UniformType::Float1),
                     UniformDesc::new("Resolution", UniformType::Float2),
@@ -266,15 +273,21 @@ impl Forest {
     /// `heard` is how much of the soundscape has played, if it is.
     pub fn draw(&mut self, seconds: f64, heard: Option<f64>) {
         let t = seconds as f32;
+        // Geometry masks alpha writes; the canvas must still clear to opaque.
+        #[cfg(target_arch = "wasm32")]
+        unsafe {
+            miniquad::gl::glColorMask(1, 1, 1, 1);
+        }
         clear_background(Color::new(0.04, 0.07, 0.12, 1.));
-        self.sky.set_uniform("Time", t);
-        self.sky.set_uniform(
-            "Resolution",
-            vec2(screen_width(), screen_height()) * screen_dpi_scale(),
-        );
-        gl_use_material(&self.sky);
-        draw_rectangle(0., 0., screen_width(), screen_height(), WHITE);
-        gl_use_default_material();
+        // Restore the mask used by the geometry that is drawn next.
+        #[cfg(target_arch = "wasm32")]
+        unsafe {
+            miniquad::gl::glColorMask(1, 1, 1, 0);
+        }
+        // The depth-first sky saves browser fill but can regress on native GL.
+        if !cfg!(target_arch = "wasm32") {
+            self.draw_sky(t);
+        }
         let eye = EYE + drift(seconds);
         let camera = Camera3D {
             position: eye,
@@ -296,6 +309,11 @@ impl Forest {
         };
         self.conifers.trees.draw(&view);
         self.ground.draw(&view);
+        if cfg!(target_arch = "wasm32") {
+            set_default_camera();
+            self.draw_sky(t);
+            set_camera(&camera);
+        }
         self.water.draw(&view);
         gl_use_default_material();
         if let Some(progress) = lull::elk_progress(t) {
@@ -307,6 +325,17 @@ impl Forest {
         near.draw(&view);
         set_default_camera();
     }
+    fn draw_sky(&self, t: f32) {
+        self.sky.set_uniform("Time", t);
+        self.sky.set_uniform(
+            "Resolution",
+            vec2(screen_width(), screen_height()) * screen_dpi_scale(),
+        );
+        gl_use_material(&self.sky);
+        draw_rectangle(0., 0., screen_width(), screen_height(), WHITE);
+        gl_use_default_material();
+    }
+
     fn elk(&self, p: f32, t: f32) {
         let x = -7. + 14. * p;
         let z = -37.;

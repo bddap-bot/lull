@@ -5,4 +5,4 @@ attribute vec4 color0;
 uniform mat4 Model;
 uniform mat4 Projection;
 varying vec2 uv;
-void main(){gl_Position=Projection*Model*vec4(position,1.0);uv=texcoord;}
+void main(){gl_Position=Projection*Model*vec4(position,1.0);gl_Position.z=gl_Position.w;uv=texcoord;}
