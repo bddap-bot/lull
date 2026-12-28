@@ -157,7 +157,7 @@ async function openPage({ width, height, flags, inject }) {
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: inject });
   const { errorText } = await page.send("Page.navigate", { url: options.url });
   if (errorText) throw new Error(`${options.url}: ${errorText}`);
-  for (let tries = 0; !(await page.evaluate("globalThis.lullFrames > 60 && Number.isFinite(globalThis.lullFirstFrame)")); tries++) {
+  for (let tries = 0; !(await page.evaluate("globalThis.lullFirstFrame !== undefined")); tries++) {
     const error = await page.evaluate("globalThis.lullError");
     if (error) throw new Error(error);
     if (tries === 600) throw new Error("the page drew no frames");
@@ -176,7 +176,6 @@ function instrument(variant, epoch) {
     const began = performance.now();
     Date.now = () => Math.floor(epoch * 1000 + performance.now() - began);
   }
-  globalThis.lullFrames = 0;
   globalThis.lullVariant = variant ?? "refresh limited";
   const intervals = [];
   const work = [];
@@ -188,7 +187,6 @@ function instrument(variant, epoch) {
     nextFrame((now) => {
       if (last !== undefined) intervals.push(now - last);
       last = now;
-      lullFrames++;
       const began = performance.now();
       draw(now);
       if (drew) globalThis.lullFirstFrame ??= performance.now();
