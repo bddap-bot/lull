@@ -1,3 +1,6 @@
+pub mod noise;
+mod rest;
+mod synth;
 mod wav;
 pub use wav::wav;
 
@@ -17,23 +20,55 @@ pub mod ribbons_orbits;
 #[path = "pieces/nacre/state.rs"]
 pub mod nacre_state;
 
+#[path = "pieces/ember/audio.rs"]
+pub mod ember_audio;
+#[path = "pieces/ember/state.rs"]
+pub mod ember_state;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Piece {
     Forest,
     Dice,
     Ribbons,
     Nacre,
+    Ember,
 }
-pub const PIECES: &[Piece] = &[Piece::Forest, Piece::Dice, Piece::Ribbons, Piece::Nacre];
+impl Piece {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Forest => "Forest",
+            Self::Dice => "Dice",
+            Self::Ribbons => "Ribbons",
+            Self::Nacre => "Nacre",
+            Self::Ember => "Ember",
+        }
+    }
+}
+pub const PIECES: &[Piece] = &[
+    Piece::Forest,
+    Piece::Dice,
+    Piece::Ribbons,
+    Piece::Nacre,
+    Piece::Ember,
+];
 
+/// Every so many hours as there are pieces, each comes once, in an order of that round's own.
 pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {
     if count == 0 {
         return None;
     }
-    let mut x = (epoch_seconds / 3600).wrapping_add(0x9e3779b97f4a7c15);
-    x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
-    x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
-    Some(((x ^ (x >> 31)) % count as u64) as usize)
+    let hour = epoch_seconds / 3600;
+    let (round, turn) = (hour / count as u64, (hour % count as u64) as usize);
+    let mut order: Vec<usize> = (0..count).collect();
+    let mut state = round;
+    for i in (1..count).rev() {
+        state = state.wrapping_add(0x9e3779b97f4a7c15);
+        let mut x = state;
+        x = (x ^ (x >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
+        order.swap(i, ((x ^ (x >> 31)) % (i as u64 + 1)) as usize);
+    }
+    Some(order[turn])
 }
 
 #[cfg(test)]
@@ -47,11 +82,18 @@ mod tests {
             assert!(start < 7);
             assert_eq!(Some(start), hourly_piece(hour * 3600 + 3599, 7));
         }
+        for round in 0..300 {
+            let mut all: Vec<_> = (0..7)
+                .map(|h| hourly_piece((round * 7 + h) * 3600, 7).unwrap())
+                .collect();
+            all.sort();
+            assert_eq!(all, (0..7).collect::<Vec<_>>());
+        }
         assert_eq!(
             (0..8)
                 .map(|h| hourly_piece(h * 3600, 7).unwrap())
                 .collect::<Vec<_>>(),
-            vec![2, 2, 4, 2, 6, 3, 3, 2]
+            vec![6, 3, 1, 5, 4, 0, 2, 5]
         );
         assert_eq!(hourly_piece(u64::MAX, 1), Some(0));
     }

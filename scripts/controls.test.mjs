@@ -175,7 +175,7 @@ test("every choice is within reach of a thumb", { timeout: 180000 }, async () =>
   for (const box of await page.locator("#controls button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON()))) {
     assert.ok(box.left >= 0 && box.right <= 320 && box.width >= 44 && box.height >= 44, JSON.stringify(box));
   }
-  for (const [key, name] of [["Digit1", "Forest"], ["Digit4", "Nacre"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
+  for (const [key, name] of [["Digit1", "Forest"], ["Digit4", "Nacre"], ["Digit5", "Ember"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
     await tapControl(page, page.locator("#controls button", { hasText: name }));
     await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", key);
     assert.deepEqual(await pressed(), [key, "KeyM"]);
@@ -269,7 +269,7 @@ test("an iPhone is told the way to the Home Screen", { timeout: 240000 }, async 
 test("WebKit draws every piece", { timeout: 180000 }, async () => {
   const page = await open(await launch(webkit, {}), devices["iPhone 15"]);
   mkdirSync("webkit-frames", { recursive: true });
-  for (const [i, piece] of ["forest", "dice", "ribbons", "nacre"].entries()) {
+  for (const [i, piece] of ["forest", "dice", "ribbons", "nacre", "ember"].entries()) {
     await page.keyboard.press(`${i + 1}`);
     await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", `Digit${i + 1}`);
     await page.evaluate(() => new Promise((done) => {
@@ -334,7 +334,7 @@ test("Nacre opens directly, owns its sound, and participates in hourly selection
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => selection), [3, 0, 2]);
   await page.keyboard.press("s");
-  for (const [seconds, piece] of [[1699999200, 0], [1700002800, 3], [1700013600, 1], [1700020800, 2]]) {
+  for (const [seconds, piece] of [[1699999200, 4], [1700002800, 3], [1700006400, 2], [1700017200, 1], [1700020800, 0]]) {
     await page.evaluate((seconds) => { wall = seconds * 1000; }, seconds);
     await page.waitForFunction((piece) => selection[0] === piece && selection[1] === 1, piece);
     assert.equal(await page.evaluate(() => activeSources.size), 0);

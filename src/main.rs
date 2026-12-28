@@ -1,7 +1,9 @@
 mod geometry;
+mod gpu;
 #[cfg(target_os = "linux")]
 mod metrics;
 mod pieces;
+mod slowly;
 use macroquad::{
     audio::{load_sound_from_bytes, play_sound, stop_sound, PlaySoundParams},
     prelude::*,
@@ -47,6 +49,14 @@ fn device_rate() -> u32 {
         44100
     }
 }
+/// By place in the catalog.
+const KEYS: [KeyCode; lull::PIECES.len()] = [
+    KeyCode::Key1,
+    KeyCode::Key2,
+    KeyCode::Key3,
+    KeyCode::Key4,
+    KeyCode::Key5,
+];
 fn epoch() -> u64 {
     #[cfg(target_arch = "wasm32")]
     {
@@ -113,6 +123,7 @@ async fn main() {
     let mut forest = pieces::forest::Forest::new(device_rate(), epoch() as u32);
     let mut dice = pieces::dice::Dice::new();
     let mut nacre: Option<pieces::nacre::Nacre> = None;
+    let mut ember: Option<pieces::ember::Ember> = None;
     let dice_sound = load_sound_from_bytes(&lull::dice_audio::soundscape())
         .await
         .ok();
@@ -120,17 +131,10 @@ async fn main() {
     #[cfg(target_arch = "wasm32")]
     let initial = unsafe { initial_piece() };
     #[cfg(not(target_arch = "wasm32"))]
-    let initial = if args.iter().any(|x| x == "--forest") {
-        0
-    } else if args.iter().any(|x| x == "--dice") {
-        1
-    } else if args.iter().any(|x| x == "--ribbons") {
-        2
-    } else if args.iter().any(|x| x == "--nacre") {
-        3
-    } else {
-        -1
-    };
+    let initial = lull::PIECES
+        .iter()
+        .position(|piece| args.contains(&format!("--{}", piece.name().to_lowercase())))
+        .map_or(-1, |i| i as i32);
     let mut manual = initial.max(0) as usize;
     let mut active: Option<usize> = None;
     let mut sound = Sound::Waiting;
@@ -200,10 +204,7 @@ async fn main() {
         if is_key_pressed(KeyCode::S) {
             shuffle = true;
         }
-        for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4]
-            .iter()
-            .enumerate()
-        {
+        for (i, key) in KEYS.iter().enumerate() {
             let clicked = !clean && pointer.is_some_and(|p| picker_rect(i).contains(p));
             if is_key_pressed(*key) || clicked {
                 shuffle = false;
@@ -232,6 +233,11 @@ async fn main() {
                     lull::Piece::Nacre => {
                         if let Some(nacre) = &nacre {
                             nacre.hush();
+                        }
+                    }
+                    lull::Piece::Ember => {
+                        if let Some(ember) = &mut ember {
+                            ember.hush();
                         }
                     }
                     lull::Piece::Dice => {
@@ -265,6 +271,9 @@ async fn main() {
             lull::Piece::Nacre => nacre
                 .get_or_insert_with(pieces::nacre::Nacre::new)
                 .draw(get_frame_time(), heard),
+            lull::Piece::Ember => ember
+                .get_or_insert_with(|| pieces::ember::Ember::new(device_rate(), epoch() as u32))
+                .draw(get_frame_time(), heard),
             lull::Piece::Ribbons => {
                 ribbons.draw(get_frame_time(), heard);
             }
@@ -290,12 +299,18 @@ async fn main() {
                 lull::Piece::Dice => "DICE · INNER LIGHT",
                 lull::Piece::Ribbons => "RIBBONS",
                 lull::Piece::Nacre => "NACRE · CYLINDER GARDEN",
+                lull::Piece::Ember => "EMBER · HOLLOW WORLD",
             };
+            let labels: Vec<String> = lull::PIECES
+                .iter()
+                .enumerate()
+                .map(|(i, piece)| format!("{}  {}", i + 1, piece.name()))
+                .collect();
             // Atlas growth must happen before any glyph using the old texture is queued.
             for (text, size) in [
                 ("lull", 30),
                 (title, 16),
-                ("1  Forest 2  Dice 3  Ribbons 4  Nacre", 20),
+                (&labels.concat(), 20),
                 (footer, font_size as u16),
                 (&status, font_size as u16),
             ] {
@@ -313,10 +328,7 @@ async fn main() {
             draw_text("lull", 35., 48., 30., heading);
             let subheading = ink(Color::new(0.65, 0.76, 0.84, 0.8));
             draw_text(title, 36., 73., 16., subheading);
-            for (i, label) in ["1  Forest", "2  Dice", "3  Ribbons", "4  Nacre"]
-                .iter()
-                .enumerate()
-            {
+            for (i, label) in labels.iter().enumerate() {
                 let r = picker_rect(i);
                 draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.06, 0.10, 0.15, 0.9));
                 if selected == i {

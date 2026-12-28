@@ -1,3 +1,4 @@
+use crate::noise::{hash, noise};
 use std::f64::consts::TAU;
 
 pub const RADIUS_METRES: f64 = 8000.;
@@ -78,26 +79,6 @@ pub fn wash(seed: u32) -> Vec<u8> {
     crate::wav(&frames, rate)
 }
 
-fn hash_grid(x: i32, y: i32) -> f32 {
-    let mut n = (x as u32)
-        .wrapping_mul(374761393)
-        .wrapping_add((y as u32).wrapping_mul(668265263));
-    n = (n ^ (n >> 13)).wrapping_mul(1274126177);
-    (n ^ (n >> 16)) as f32 / u32::MAX as f32
-}
-
-fn noise(x: f32, y: f32) -> f32 {
-    let (i, j) = (x.floor() as i32, y.floor() as i32);
-    let smooth = |f: f32| f * f * (3. - 2. * f);
-    let (u, v) = (smooth(x - x.floor()), smooth(y - y.floor()));
-    let mix = |a, b, t| a * (1. - t) + b * t;
-    mix(
-        mix(hash_grid(i, j), hash_grid(i + 1, j), u),
-        mix(hash_grid(i, j + 1), hash_grid(i + 1, j + 1), u),
-        v,
-    )
-}
-
 fn unwrapped_relief(x: f32, z: f32) -> f32 {
     let mut p = [x * 0.21, z * 0.21];
     let mut value = 0.;
@@ -144,7 +125,7 @@ pub fn terrain_pixels() -> Vec<u8> {
 pub fn grain_pixels() -> Vec<u8> {
     (0..256 * 256)
         .flat_map(|i| {
-            let n = (hash_grid(i % 256, i / 256) * 255.) as u8;
+            let n = (hash(i % 256, i / 256) * 255.) as u8;
             [n, n, n, 255]
         })
         .collect()

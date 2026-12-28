@@ -338,7 +338,7 @@ pub fn picture(parts: &[&StaticGeometry], view: &View, size: u32) -> Drawing {
 
 /// Attaches a depth renderbuffer to the bound framebuffer.
 /// A depth texture would need an extension some browsers lack.
-fn attach_depth(size: i32) -> u32 {
+pub fn attach_depth(width: i32, height: i32) -> u32 {
     use miniquad::gl::*;
     // WebGL 1 has no deeper format.
     let format = if cfg!(target_arch = "wasm32") {
@@ -350,7 +350,7 @@ fn attach_depth(size: i32) -> u32 {
     unsafe {
         glGenRenderbuffers(1, &mut depth);
         glBindRenderbuffer(GL_RENDERBUFFER, depth);
-        glRenderbufferStorage(GL_RENDERBUFFER, format, size, size);
+        glRenderbufferStorage(GL_RENDERBUFFER, format, width, height);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
     }
     depth
@@ -369,7 +369,9 @@ fn draw_once(
     let texture = ctx.new_render_texture(mipmapped(size));
     let pass = ctx.new_render_pass(texture, None);
     ctx.begin_pass(Some(pass), PassAction::Nothing);
-    let depth = params.depth_write.then(|| attach_depth(size as i32));
+    let depth = params
+        .depth_write
+        .then(|| attach_depth(size as i32, size as i32));
     ctx.clear(Some((clear.r, clear.g, clear.b, clear.a)), Some(1.), None);
     for (part, shader) in parts {
         let pipeline = ctx.new_pipeline(

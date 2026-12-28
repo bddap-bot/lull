@@ -105,16 +105,22 @@ and stays silent while a browser holds the sound's clock.
 
 ## Selection and scheduling
 
-Manual mode pins a catalog entry. Shuffle mode hashes `floor(UTC seconds / 3600)`
-with fixed 64-bit operations. Selection is recomputed every frame, so a resumed
+Manual mode pins a catalog entry. Shuffle mode divides `floor(UTC seconds / 3600)`
+into rounds as long as the catalog and shuffles each with fixed 64-bit operations. Selection is recomputed every frame, so a resumed
 browser catches up immediately. Clock synchronization is the operating system's
-responsibility. The catalog contains the forest, Dice, Ribbons and Nacre. Manual selection uses keys or the
+responsibility. Manual selection uses keys or the
 on-screen buttons. On the web those are HTML laid over the canvas (`web/controls.js`), since a
 browser goes full screen only from its own click event; every button but full screen sends the canvas the
 matching key press, and Rust reports back what is chosen and heard. A selection change silences the previous piece before starting
 the selected piece's sound; mute persists through hourly changes. Visual and audio
 crossfades remain future work. Dice owns its simulation, shader, and synthesis
 under `src/pieces/dice/`.
+
+A piece that renders in several passes, as Ember does, uses `gpu.rs`: canvases with their own
+depth, instanced meshes and programs over Miniquad, within WebGL 1: one
+color target of eight bits a channel, and no depth textures. Ember's strokes look up their colors
+in the vertex shader, which WebGL 1 leaves optional but browsers' graphics cards offer. `slowly.rs` and `rest.rs`
+spread long work, such as making sounds, over frames.
 
 ## Screensaver integration
 

@@ -1,12 +1,12 @@
 //! Plays the forest's soundscape, which follows the wind that moves the picture.
+use crate::slowly::slowly;
 use lull::forest_audio::{Detail, Happenings, LAYERS};
 use macroquad::audio::{
     load_sound_from_bytes, play_sound, set_sound_volume, PlaySoundParams, Sound,
 };
 use macroquad::experimental::coroutines::{start_coroutine, stop_coroutine, Coroutine};
-use macroquad::miniquad::date;
 use macroquad::prelude::{get_frame_time, next_frame};
-use std::future::{poll_fn, Future};
+use std::future::Future;
 use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Waker};
@@ -14,21 +14,6 @@ use std::task::{Context, Waker};
 /// How far a layer may grow louder or quieter in a second. Gusts stay well within it, so it only
 /// shows where the sound begins or comes back from a pause.
 const SLEW: f64 = 0.8;
-
-/// Makes something over as many frames as it needs, for so many seconds of each.
-async fn slowly<T>(share: f64, making: impl Future<Output = T>) -> T {
-    let mut making = pin!(making);
-    poll_fn(|context| {
-        let began = date::now();
-        loop {
-            let made = making.as_mut().poll(context);
-            if made.is_ready() || date::now() - began > share {
-                return made;
-            }
-        }
-    })
-    .await
-}
 
 type Playing = Arc<Mutex<[Option<Sound>; LAYERS.len()]>>;
 

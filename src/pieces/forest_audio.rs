@@ -1,7 +1,8 @@
 //! What is heard in the forest: loops of wind and water that never stop, and details that are made
 //! anew each time one happens.
-use std::f32::consts::{FRAC_PI_2, PI, TAU};
-use std::task::Poll;
+use crate::rest::rest;
+use crate::synth::{ears, ease, Band, Random};
+use std::f32::consts::{PI, TAU};
 
 type Frame = [f32; 2];
 
@@ -39,79 +40,8 @@ pub fn gust(seconds: f64) -> f32 {
     CALM + BEATS.into_iter().map(wave).sum::<f32>()
 }
 
-/// Lets whoever waits for a sound do something else before more of it is made.
-async fn rest() {
-    let mut rested = false;
-    std::future::poll_fn(|_| {
-        if std::mem::replace(&mut rested, true) {
-            Poll::Ready(())
-        } else {
-            Poll::Pending
-        }
-    })
-    .await
-}
 /// Samples made between two rests.
 const SPELL: usize = 2048;
-
-struct Random(u32);
-impl Random {
-    fn new(seed: u32) -> Self {
-        Self(seed.wrapping_mul(2654435769) ^ 0x7123_abcd | 1)
-    }
-    /// From zero to one.
-    fn share(&mut self) -> f32 {
-        self.0 ^= self.0 << 13;
-        self.0 ^= self.0 >> 17;
-        self.0 ^= self.0 << 5;
-        (self.0 >> 8) as f32 / (1 << 24) as f32
-    }
-    fn range(&mut self, low: f32, high: f32) -> f32 {
-        low + (high - low) * self.share()
-    }
-    fn count(&mut self, low: usize, high: usize) -> usize {
-        low + (self.share() * (high + 1 - low) as f32) as usize
-    }
-    fn noise(&mut self) -> f32 {
-        self.range(-1., 1.)
-    }
-}
-
-/// Lets the sound about a pitch through.
-#[derive(Clone, Copy, Default)]
-struct Band {
-    gain: f32,
-    damping: f32,
-    held: [f32; 2],
-}
-impl Band {
-    fn tune(&mut self, pitch: f32, sharpness: f32, rate: f32) {
-        self.gain = (PI * (pitch / rate).min(0.45)).tan();
-        self.damping = 1. / sharpness;
-    }
-    /// What lies below the pitch, and what lies about it.
-    fn pass(&mut self, x: f32) -> (f32, f32) {
-        let [band, low] = self.held;
-        let open = 1. / (1. + self.gain * (self.gain + self.damping));
-        let over = x - low;
-        let about = open * (band + self.gain * over);
-        let below = low + self.gain * about;
-        self.held = [2. * about - band, 2. * below - low];
-        (below, self.damping * about)
-    }
-}
-
-/// How loud a sound from some way aside is in each ear, from fully left at -1 to right at 1.
-fn ears(aside: f32) -> Frame {
-    let (right, left) = ((aside.clamp(-1., 1.) + 1.) * 0.5 * FRAC_PI_2).sin_cos();
-    [left, right]
-}
-
-/// Eases from zero to one.
-fn ease(x: f32) -> f32 {
-    let x = x.clamp(0., 1.);
-    x * x * (3. - 2. * x)
-}
 
 fn silence(seconds: f32, rate: f32) -> Vec<Frame> {
     vec![[0.; 2]; (seconds * rate) as usize]
@@ -841,6 +771,7 @@ impl Happenings {
 mod tests {
     use super::*;
     use std::future::Future;
+    use std::task::Poll;
 
     /// Enough for what is measured here, and quick to make.
     const RATE: f32 = 11025.;
