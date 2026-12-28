@@ -183,8 +183,8 @@ async fn noise(random: &mut Random, count: usize) -> Vec<f32> {
     noise
 }
 
-/// Air moving through boughs, or water over stones, for as long as its loop lasts. Each part wavers by itself, which is
-/// what tells a wind from a hiss.
+/// Air moving through boughs, or water over stones, for as long as its loop lasts. Each part wavers by itself, and
+/// rises in pitch as it swells: that tells a wind from a hiss, and a gust from a breaking wave.
 async fn wind(
     rate: f32,
     seconds: f32,
@@ -215,9 +215,10 @@ async fn wind(
                 let at = (i + count - before) % count;
                 if i % BLOCK == 0 {
                     let turned = at as f32 / count as f32;
-                    let pitch = part.pitch * (0.45 * bend.at(turned)).exp2();
+                    let swelling = restless * swell.at(turned);
+                    let pitch = part.pitch * (0.3 * bend.at(turned) + 0.5 * swelling).exp2();
                     band.tune(pitch, part.sharpness, rate);
-                    level = part.share * side * (restless * swell.at(turned)).exp();
+                    level = part.share * side * swelling.exp();
                 }
                 let (_, about) = band.pass(0.6 * middle[at] + 0.8 * own[at]);
                 if i >= before {
@@ -278,11 +279,11 @@ impl Bubbles {
 }
 
 /// How loud the stream's bubbles are.
-const BABBLE: f32 = 0.14;
+const BABBLE: f32 = 0.09;
 
 /// Loudness of a layer's file, and the most that its peaks reach.
-const FULL: f32 = 0.058;
-const HIGHEST: f32 = 0.21;
+const FULL: f32 = 0.074;
+const HIGHEST: f32 = 0.255;
 
 /// Seconds by which a gust reaches the wood on the left before the ear, and the right one after.
 const LEAD: f64 = 2.5;
@@ -313,7 +314,7 @@ impl Layer {
         let mut frames = self.frames(rate as f32).await;
         let by = FULL / loudness(&frames);
         rest().await;
-        // Noise hides that its few high peaks are rounded off.
+        // Noise hides that its peaks are rounded off.
         for x in frames.iter_mut().flatten() {
             *x = HIGHEST * (*x * by / HIGHEST).tanh();
         }
@@ -329,21 +330,21 @@ impl Layer {
             }
             Self::LeftWood => {
                 let parts = [
-                    part(340., 1., 1.),
-                    part(600., 1., 0.9),
-                    part(1100., 0.8, 0.5),
-                    part(2300., 0.7, 0.3),
+                    part(340., 1., 0.8),
+                    part(620., 8., 3.),
+                    part(960., 8., 1.8),
+                    part(1500., 0.7, 0.1),
                 ];
-                wind(rate, 19., 23, &parts, 0.6, -0.55).await
+                wind(rate, 19., 24, &parts, 0.9, -0.55).await
             }
             Self::RightWood => {
                 let parts = [
-                    part(270., 1., 1.),
-                    part(480., 1., 0.9),
-                    part(900., 0.8, 0.5),
-                    part(1900., 0.7, 0.25),
+                    part(270., 1., 0.8),
+                    part(470., 8., 3.),
+                    part(740., 8., 1.8),
+                    part(1300., 0.7, 0.1),
                 ];
-                wind(rate, 21., 37, &parts, 0.6, 0.55).await
+                wind(rate, 21., 37, &parts, 0.9, 0.55).await
             }
             Self::Needles => {
                 let parts = [
@@ -351,7 +352,7 @@ impl Layer {
                     part(2900., 0.7, 0.6),
                     part(5200., 0.7, 0.3),
                 ];
-                wind(rate, 17., 41, &parts, 0.6, -0.15).await
+                wind(rate, 17., 41, &parts, 0.9, -0.15).await
             }
             Self::Rush => {
                 let parts = [part(1500., 0.5, 1.), part(4000., 0.5, 0.5)];
@@ -381,8 +382,8 @@ impl Layer {
                 Self::DeepWind => 0.06 + 0.40 * gust(seconds),
                 Self::LeftWood => 0.85 * gust(seconds + LEAD).powf(1.6),
                 Self::RightWood => 0.85 * gust(seconds - LEAD).powf(1.6),
-                Self::Needles => 0.55 * gust(seconds).powf(2.4),
-                Self::Rush => 0.21,
+                Self::Needles => 0.15 * gust(seconds).powf(2.4),
+                Self::Rush => 0.12,
             }
     }
 }
@@ -901,7 +902,7 @@ mod tests {
         // One seam may be smooth by luck.
         let (mut seam, mut inside) = (0., 0.);
         for seed in 0..40 {
-            let sound = made(wind(RATE, 1., seed, &[part(150., 1., 1.)], 0.6, 0.));
+            let sound = made(wind(RATE, 1., seed, &[part(470., 8., 1.)], 0.9, 0.));
             let count = sound.len();
             let step = |i: usize| (sound[(i + 1) % count][0] - sound[i][0]).powi(2);
             seam += step(count - 1);
