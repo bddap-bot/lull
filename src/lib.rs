@@ -33,13 +33,6 @@ pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {
     Some(((x ^ (x >> 31)) % count as u64) as usize)
 }
 
-pub fn elk_progress(seconds: f32) -> Option<f32> {
-    let phase = seconds.rem_euclid(540.0);
-    (90.0..114.0)
-        .contains(&phase)
-        .then_some((phase - 90.0) / 24.0)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,13 +61,5 @@ mod tests {
                 .collect();
             assert!((0..PIECES.len()).all(|piece| shown.contains(&piece)));
         }
-    }
-    #[test]
-    fn elk_is_brief_and_infrequent() {
-        assert_eq!(elk_progress(89.0), None);
-        assert_eq!(elk_progress(90.0), Some(0.0));
-        assert_eq!(elk_progress(102.0), Some(0.5));
-        assert_eq!(elk_progress(114.0), None);
-        assert_eq!(elk_progress(630.0), Some(0.0));
     }
 }

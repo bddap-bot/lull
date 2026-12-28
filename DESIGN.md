@@ -7,9 +7,7 @@ time-dependent details each frame.
 Macroquad supplies OpenGL/WebGL, native audio, and Web Audio from one codebase.
 
 The forest has rolling snowbanks, distance haze, animated water, stars, snowfall and a
-subtle auroral veil. The elk crosses for 24 seconds in a
-nine-minute cycle, first appearing after 90 seconds. It is a distant silhouette, not a
-detailed animal model.
+subtle auroral veil.
 
 The eye wanders by up to half a metre along three slow swings and never turns, so near trees
 slide past far ones while the moon keeps its place.
@@ -64,6 +62,15 @@ away, so a camera that strays far from its place would need it redrawn. The moon
 made of single flashes: on the line to the moon nearly every crest is steep enough to
 catch it, and fewer do to either side, which leaves clear water there.
 
+`forest/elk.rs` walks an elk across the stream, about thirty metres off, for some 35
+seconds of every nine minutes, first after ninety. It comes out from behind the left trees,
+drinks with its forelegs in the water, lifts its head toward whoever watches, and goes on
+behind the great spruce; the next time it comes back the other way. A hoof stays where it
+fell until it is lifted again, hind before fore on either side, and the legs bend, or let the
+trunk down, to reach the snow. Its shadow is worked out over a grid of the snow beside it,
+and falls only where no tree already shades the snow. Its way keeps between two sheets of
+mist, which would otherwise cut it in half.
+
 Conifers are grown bough by bough. At startup `forest/atlas.rs` paints needle sprays,
 hanging twigs, snow and bark into one texture. `forest/conifer.rs` bends cards of it
 along each bough: a drooping spray on top, curtains hanging beneath, tufts facing
@@ -117,5 +124,5 @@ This repository does not install a background service.
 A release should record native and browser captures, frame timing, memory use,
 audio peak/RMS and a listening review. A successful workstation run does not
 establish ordinary-laptop performance. Realistic botanical structure is an art
-goal. Current limits include reflections of trees that do not sway, and water that does not lift at a rock. The procedural geometry remains an approximation rather
+goal. Current limits include reflections of trees that do not sway, an elk with no reflection, and water that does not lift at a rock. The procedural geometry remains an approximation rather
 than scanned photorealism.

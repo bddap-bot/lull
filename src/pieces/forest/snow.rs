@@ -114,7 +114,7 @@ impl Stone {
 }
 
 /// Distance from the lip of the bank, less than nothing over the water.
-fn inland(p: Vec2) -> f32 {
+pub fn inland(p: Vec2) -> f32 {
     let across = offshore(p);
     across.abs() - edge(p.y, across.signum()).lip
 }

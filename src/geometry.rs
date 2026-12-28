@@ -173,6 +173,9 @@ pub struct StaticGeometry {
 }
 impl StaticGeometry {
     pub fn upload(look: &Look, chunks: Vec<Chunk>) -> Self {
+        Self::hold(look, chunks, BufferUsage::Immutable)
+    }
+    fn hold(look: &Look, chunks: Vec<Chunk>, usage: BufferUsage) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         eprintln!(
             "Static geometry: {} triangles",
@@ -218,7 +221,7 @@ impl StaticGeometry {
             .map(|chunk| {
                 let vertex_buffer = ctx.new_buffer(
                     BufferType::VertexBuffer,
-                    BufferUsage::Immutable,
+                    usage,
                     BufferSource::slice(&chunk.vertices),
                 );
                 let index_buffer = ctx.new_buffer(
@@ -289,6 +292,28 @@ impl StaticGeometry {
             ctx.apply_bindings(bindings);
             ctx.draw(0, *count, 1);
         }
+    }
+}
+
+/// One draw call whose vertices are placed anew each frame.
+pub struct MovingGeometry {
+    geometry: StaticGeometry,
+    floats: usize,
+}
+impl MovingGeometry {
+    pub fn upload(look: &Look, chunk: Chunk) -> Self {
+        Self {
+            floats: chunk.vertices.len(),
+            geometry: StaticGeometry::hold(look, vec![chunk], BufferUsage::Stream),
+        }
+    }
+    /// Takes as many vertices as were uploaded.
+    pub fn draw(&self, vertices: &[f32], view: &View) {
+        assert_eq!(vertices.len(), self.floats);
+        let ctx = unsafe { get_internal_gl() }.quad_context;
+        let (bindings, _) = &self.geometry.chunks[0];
+        ctx.buffer_update(bindings.vertex_buffers[0], BufferSource::slice(vertices));
+        self.geometry.draw(view);
     }
 }
 

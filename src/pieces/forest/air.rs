@@ -8,8 +8,8 @@ use miniquad::{TextureWrap, VertexAttribute, VertexFormat};
 const NEAR: (usize, f32) = (2160, 13.);
 const BEYOND: [(usize, f32); 2] = [(2200, 20.), (4200, 54.)];
 /// How far off each sheet of mist stands, give or take how far it is bowed.
-const BOW: f32 = 1.5;
-const SHEETS: [f32; 7] = [9., 14., 20., 28., 37., 48., 62.];
+pub const BOW: f32 = 1.5;
+pub const SHEETS: [f32; 7] = [9., 14., 20., 28., 37., 48., 62.];
 const CLOUD_TEXELS: usize = 128;
 
 /// Snow behind the nearest mist and among it, and snow before it. Whatever is drawn hides what

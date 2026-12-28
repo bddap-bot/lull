@@ -80,7 +80,7 @@ async fn main() {
     // The web page has controls of its own.
     let mut clean = !native || screensaver || args.iter().any(|x| x == "--clean");
     let offset = if args.iter().any(|x| x == "--elk-preview") {
-        85.
+        pieces::forest::ELK_SOON
     } else {
         0.
     };

@@ -1,11 +1,11 @@
 use crate::geometry::{Drawing, StaticGeometry, View};
 use conifer::{Stand, Tree};
 use macroquad::prelude::*;
-use std::f32::consts::TAU;
 
 mod air;
 mod atlas;
 mod conifer;
+mod elk;
 mod snow;
 mod stream;
 mod wind;
@@ -16,6 +16,8 @@ const MOON: Vec3 = Vec3::new(0.299, 0.717, -0.629);
 const WIND: Vec3 = Vec3::new(0.97, 0., -0.24);
 /// Where the scene is seen from, but for a slow drift.
 const EYE: Vec3 = Vec3::new(0., 3.8, 14.);
+/// Seconds shortly before the elk first comes.
+pub const ELK_SOON: f64 = elk::FIRST - 5.;
 /// Height of the view, in radians.
 const VIEW: f32 = 1.38;
 
@@ -28,6 +30,7 @@ pub struct Forest {
     mist: StaticGeometry,
     /// Beyond the mist, and before it.
     snowfall: [StaticGeometry; 2],
+    elk: elk::Elk,
     sky: Material,
     wind: wind::Wind,
 }
@@ -143,85 +146,6 @@ fn trees() -> Vec<Tree> {
     grown.chain(young).chain(old).collect()
 }
 
-/// Loose triangles, for what moves.
-struct Builder {
-    mesh: Mesh,
-}
-impl Builder {
-    fn new() -> Self {
-        Self {
-            mesh: Mesh {
-                vertices: vec![],
-                indices: vec![],
-                texture: None,
-            },
-        }
-    }
-    fn tri(&mut self, a: Vec3, b: Vec3, c: Vec3, base: Vec3) {
-        let normal = (b - a).cross(c - a).normalize_or_zero();
-        let light = 0.38 + 0.62 * normal.dot(MOON).abs();
-        let offset = self.mesh.vertices.len() as u16;
-        for p in [a, b, c] {
-            let fog = (1.0 - (-((p.z - 12.0).abs() / 64.0).powi(2)).exp()).min(0.97);
-            let col = (base * light).lerp(vec3(0.078, 0.125, 0.19), fog);
-            self.mesh.vertices.push(Vertex::new(
-                p.x,
-                p.y,
-                p.z,
-                0.,
-                0.,
-                Color::new(col.x, col.y, col.z, 1.),
-            ));
-        }
-        self.mesh.indices.extend([offset, offset + 1, offset + 2]);
-    }
-    fn ellipsoid(&mut self, center: Vec3, size: Vec3, color: Vec3) {
-        for row in 0..8 {
-            for column in 0..14 {
-                let point = |r: u32, c: u32| {
-                    let latitude = r as f32 / 8.0 * std::f32::consts::PI;
-                    let longitude = c as f32 / 14.0 * TAU;
-                    center
-                        + size
-                            * vec3(
-                                latitude.sin() * longitude.cos(),
-                                latitude.cos(),
-                                latitude.sin() * longitude.sin(),
-                            )
-                };
-                self.tri(
-                    point(row, column),
-                    point(row + 1, column),
-                    point(row + 1, column + 1),
-                    color,
-                );
-                self.tri(
-                    point(row, column),
-                    point(row + 1, column + 1),
-                    point(row, column + 1),
-                    color,
-                );
-                let len = self.mesh.vertices.len();
-                for vertex in &mut self.mesh.vertices[len - 6..] {
-                    let p = vertex.position;
-                    let normal = ((p - center) / (size * size)).normalize_or_zero();
-                    let light = 0.35 + 0.65 * normal.dot(MOON).max(0.0);
-                    let fog = (1.0 - (-((p.z - 12.0).abs() / 64.0).powi(2)).exp()).min(0.97);
-                    let col = (color * light).lerp(vec3(0.078, 0.125, 0.19), fog);
-                    vertex.color = Color::new(col.x, col.y, col.z, 1.0).into();
-                }
-            }
-        }
-    }
-    fn branch(&mut self, a: Vec3, b: Vec3, r: f32, col: Vec3) {
-        let dir = (b - a).normalize();
-        let side = dir.cross(vec3(0.1, 1., 0.1)).normalize() * r;
-        let up = dir.cross(side).normalize() * r;
-        self.tri(a - side, a + side, b, col);
-        self.tri(a - up, a + up, b, col);
-    }
-}
-
 impl Forest {
     pub fn soundscape(&self) -> Vec<u8> {
         lull::forest_audio::forest_wav()
@@ -237,6 +161,7 @@ impl Forest {
         let water = stream::upload(&terrain, &rocks, &conifers.shadow, &mirror);
         let mist = air::mist(&conifers.shadow);
         let snowfall = air::snowfall(&conifers.shadow);
+        let elk = elk::Elk::new(&terrain, &conifers.shadow);
         let sky = load_material(
             ShaderSource::Glsl {
                 vertex: include_str!("../../web/screen.vert"),
@@ -265,6 +190,7 @@ impl Forest {
             _mirror: mirror,
             mist,
             snowfall,
+            elk,
             sky,
             wind: Default::default(),
         }
@@ -315,10 +241,7 @@ impl Forest {
             set_camera(&camera);
         }
         self.water.draw(&view);
-        gl_use_default_material();
-        if let Some(progress) = lull::elk_progress(t) {
-            self.elk(progress, t);
-        }
+        self.elk.draw(seconds, &view);
         let [beyond, near] = &self.snowfall;
         beyond.draw(&view);
         self.mist.draw(&view);
@@ -334,53 +257,5 @@ impl Forest {
         gl_use_material(&self.sky);
         draw_rectangle(0., 0., screen_width(), screen_height(), WHITE);
         gl_use_default_material();
-    }
-
-    fn elk(&self, p: f32, t: f32) {
-        let x = -7. + 14. * p;
-        let z = -37.;
-        // It wades where it crosses the stream.
-        let wading = 1. - smoothstep(1., 2.4, stream::offshore(vec2(x, z)).abs());
-        let y = ground(x, z) * (1. - wading) + (stream::WATER - 0.12) * wading;
-        let col = Color::new(0.075, 0.11, 0.15, 1.);
-        let mut animal = Builder::new();
-        let fur = vec3(0.045, 0.055, 0.065);
-        animal.ellipsoid(vec3(x, y + 1.0, z), vec3(0.70, 0.34, 0.23), fur);
-        animal.ellipsoid(vec3(x + 0.49, y + 1.37, z), vec3(0.22, 0.54, 0.19), fur);
-        animal.ellipsoid(vec3(x + 0.76, y + 1.78, z), vec3(0.31, 0.15, 0.15), fur);
-        for side in [-1.0, 1.0] {
-            animal.branch(
-                vec3(x + 0.59, y + 1.85, z + side * 0.1),
-                vec3(x + 0.46, y + 2.04, z + side * 0.25),
-                0.10,
-                fur,
-            );
-            for leg in [-1.0, 1.0] {
-                let sway = (t * 2.4 + side * leg * 1.6).sin() * 0.16;
-                let top = vec3(x + leg * 0.43, y + 0.9, z + side * 0.14);
-                let knee = vec3(x + leg * 0.43 + sway * 0.5, y + 0.48, z + side * 0.14);
-                let hoof = vec3(x + leg * 0.43 + sway, y + 0.06, z + side * 0.14);
-                animal.branch(top, knee, 0.055, fur);
-                animal.branch(knee, hoof, 0.035, fur);
-            }
-        }
-        draw_mesh(&animal.mesh);
-        for side in [-1., 1.] {
-            for leg in [-1., 1.] {
-                let sway = (t * 2.4 + side * leg * 1.6).sin() * 0.16;
-                draw_line_3d(
-                    vec3(x + leg * 0.43, y + 0.85, z + side * 0.14),
-                    vec3(x + leg * 0.43 + sway, y + 0.1, z + side * 0.14),
-                    col,
-                );
-            }
-            let base = vec3(x + 0.62, y + 1.9, z + side * 0.1);
-            let tip = base + vec3(-0.32, 0.55, side * 0.25);
-            draw_line_3d(base, tip, col);
-            for k in 1..4 {
-                let a = base.lerp(tip, k as f32 / 4.);
-                draw_line_3d(a, a + vec3(0.16, 0.20, 0.), col);
-            }
-        }
     }
 }
