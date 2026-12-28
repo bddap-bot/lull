@@ -12,7 +12,8 @@ const vec3 ink = vec3(0.018, 0.105, 0.14);
 const vec3 jade = vec3(0.12, 0.48, 0.46);
 const vec3 paper = vec3(0.90, 0.83, 0.66);
 const vec3 coral = vec3(0.77, 0.38, 0.28);
-float hash(vec2 p) { return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+// Looked up, since each GPU rounds a sine its own way and would plant the banks differently.
+float hash(vec2 cell) { return texture2D(Grain,(cell+0.5)/256.0).r; }
 float noise(vec2 p) {
  vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
  return texture2D(Grain,(i+f+0.5)/256.0).r;
@@ -123,7 +124,8 @@ void vegetation(vec3 ro,vec3 rd,inout float closest,inout float id,inout vec3 no
  }
 }
 
-float line(float x,float width) { float aa=min(0.5,fwidth(x)*0.65); return (1.0-smoothstep(width+aa,width*2.0+aa,abs(fract(x)-0.5)))*(1.0-smoothstep(0.3,0.8,aa)); }
+float line(float x,float width,float across) { float aa=min(0.5,across*0.65); return (1.0-smoothstep(width+aa,width*2.0+aa,abs(fract(x)-0.5)))*(1.0-smoothstep(0.3,0.8,aa)); }
+float line(float x,float width) { return line(x,width,fwidth(x)); }
 vec3 environment(vec3 rd) {
  float glow=pow(max(0.0,dot(rd,normalize(vec3(-0.35,0.7,0.6)))),5.0);
  return mix(vec3(0.14,0.31,0.35),vec3(0.93,0.81,0.61),glow);
@@ -225,14 +227,14 @@ void main() {
   vec3 p=ro+rd*end;
   vec2 disk=(p.xy-vec2(0,R))/R;
   float r=length(disk),a=atan(disk.y,disk.x);
-  float ribs=line(a*24.0/6.28318,0.014)+line(r*9.0,0.015);
+  float ribs=line(a*24.0/6.28318,0.014,min(fwidth(a),fwidth(atan(-disk.y,-disk.x)))*24.0/6.28318)+line(r*9.0,0.015);
   col=mix(vec3(0.65,0.78,0.68),paper,0.45);
   col=mix(col,ink,clamp(ribs,0.,1.)*0.5);
   col=mix(col,paper,(1.0-smoothstep(0.20,0.23,r)));
   float cloud=fbm(disk*12.0+vec2(sin(Phases.w),cos(Phases.w))*0.08);
   col*=0.85+cloud*0.23;
  }
- float grain=hash(gl_FragCoord.xy)*0.012;
+ float grain=hash(floor(gl_FragCoord.xy))*0.012;
  col+=grain-0.006;
  col*=1.0-0.14*dot(uv,uv)/3.0;
  gl_FragColor=vec4(pow(max(col,vec3(0.0)),vec3(0.88)),1.0);
