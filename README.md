@@ -70,7 +70,9 @@ publishes the static site on every push to `main`.
 ### Browser tests
 
 With a build in `dist`, `npm test` goes full screen and back by touch in Chromium, uses the
-other controls and the keyboard, and checks what an iPhone is shown in WebKit. It needs
+other controls and the keyboard, and checks what an iPhone is shown in WebKit. It also
+draws every piece in WebKit, fails if one is blank or logs an error, and saves the frames
+in `webkit-frames`. It needs
 Node 22 or later, `npm ci`, and once
 `npx playwright-core install --with-deps chromium webkit`. `LULL_URL` points it at a
 published build instead, such as the live gallery.

@@ -2,8 +2,8 @@ use macroquad::prelude::*;
 use miniquad::{
     Bindings, BlendFactor, BlendState, BlendValue, BufferLayout, BufferSource, BufferType,
     BufferUsage, Equation, FilterMode, MipmapFilterMode, PassAction, Pipeline, RenderPass,
-    RenderingBackend, ShaderMeta, ShaderSource, TextureFormat, TextureId, TextureParams,
-    TextureWrap, UniformBlockLayout, UniformsSource, VertexAttribute,
+    RenderingBackend, ShaderMeta, ShaderSource, TextureId, TextureParams, TextureWrap,
+    UniformBlockLayout, UniformsSource, VertexAttribute,
 };
 
 /// One indexed draw call: interleaved vertices matching the attributes, and their indices.
@@ -314,6 +314,26 @@ pub fn picture(parts: &[&StaticGeometry], view: &View, size: u32) -> Drawing {
     draw_once(&parts, params, view, size, BLANK)
 }
 
+/// Attaches a depth renderbuffer to the bound framebuffer.
+/// A depth texture would need an extension some browsers lack.
+fn attach_depth(size: i32) -> u32 {
+    use miniquad::gl::*;
+    // WebGL 1 has no deeper format.
+    let format = if cfg!(target_arch = "wasm32") {
+        GL_DEPTH_COMPONENT16
+    } else {
+        GL_DEPTH_COMPONENT24
+    };
+    let mut depth = 0;
+    unsafe {
+        glGenRenderbuffers(1, &mut depth);
+        glBindRenderbuffer(GL_RENDERBUFFER, depth);
+        glRenderbufferStorage(GL_RENDERBUFFER, format, size, size);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
+    }
+    depth
+}
+
 fn draw_once(
     parts: &[(&StaticGeometry, miniquad::ShaderId)],
     params: miniquad::PipelineParams,
@@ -325,19 +345,10 @@ fn draw_once(
     gl.flush();
     let ctx = gl.quad_context;
     let texture = ctx.new_render_texture(mipmapped(size));
-    let depth = params.depth_write.then(|| {
-        ctx.new_render_texture(TextureParams {
-            width: size,
-            height: size,
-            format: TextureFormat::Depth,
-            ..Default::default()
-        })
-    });
-    let pass = ctx.new_render_pass(texture, depth);
-    ctx.begin_pass(
-        Some(pass),
-        PassAction::clear_color(clear.r, clear.g, clear.b, clear.a),
-    );
+    let pass = ctx.new_render_pass(texture, None);
+    ctx.begin_pass(Some(pass), PassAction::Nothing);
+    let depth = params.depth_write.then(|| attach_depth(size as i32));
+    ctx.clear(Some((clear.r, clear.g, clear.b, clear.a)), Some(1.), None);
     for (part, shader) in parts {
         let pipeline = ctx.new_pipeline(
             &[BufferLayout::default()],
@@ -347,6 +358,9 @@ fn draw_once(
         );
         part.issue(ctx, &pipeline, view);
         ctx.delete_pipeline(pipeline);
+    }
+    if let Some(depth) = depth {
+        unsafe { miniquad::gl::glDeleteRenderbuffers(1, &depth) };
     }
     ctx.end_render_pass();
     ctx.texture_generate_mipmaps(texture);

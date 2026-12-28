@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createReadStream } from "node:fs";
+import { createReadStream, mkdirSync } from "node:fs";
 import { createServer } from "node:http";
 import { basename } from "node:path";
 import { after, afterEach, before, test } from "node:test";
@@ -264,6 +264,30 @@ test("an iPhone is told the way to the Home Screen", { timeout: 240000 }, async 
   assert.ok(x >= 0 && x + width <= tab.viewportSize().width);
   await gone(tab);
   await assertBare(tab);
+});
+
+test("WebKit draws every piece", { timeout: 180000 }, async () => {
+  const page = await open(await launch(webkit, {}), devices["iPhone 15"]);
+  mkdirSync("webkit-frames", { recursive: true });
+  for (const [i, piece] of ["forest", "dice", "ribbons", "nacre"].entries()) {
+    await page.keyboard.press(`${i + 1}`);
+    await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", `Digit${i + 1}`);
+    await page.evaluate(() => new Promise((done) => {
+      let frames = 0;
+      requestAnimationFrame(function count() { if (++frames === 5) done(); else requestAnimationFrame(count); });
+    }));
+    const frame = await page.screenshot({ path: `webkit-frames/${piece}.png` });
+    const colors = await page.evaluate(async (png) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${png}`;
+      await image.decode();
+      const { width, height } = image;
+      const context = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d");
+      context.drawImage(image, 0, 0);
+      return new Set(new Uint32Array(context.getImageData(0, 0, width, height).data.buffer)).size;
+    }, frame.toString("base64"));
+    assert.ok(colors > 2000, `${piece} drew ${colors} colors`);
+  }
 });
 
 test("Nacre opens directly, owns its sound, and participates in hourly selection", { timeout: 180000 }, async () => {

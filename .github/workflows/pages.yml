@@ -32,6 +32,11 @@ jobs:
         continue-on-error: true
       - run: npm test
         if: steps.browsers.outcome == 'success'
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.browsers.outcome == 'success'
+        with:
+          name: webkit-frames
+          path: webkit-frames
       - name: Refuse a build that does not run, as a web page or in Steam
         run: |
           python3 -m http.server --directory dist 8000 &
