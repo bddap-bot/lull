@@ -44,6 +44,7 @@ async function open(browser, device, { url = address, piece = "dice", script } =
   const context = await browser.newContext({ ...device, deviceScaleFactor: 1 });
   const page = await context.newPage();
   page.on("pageerror", (error) => assert.fail(error));
+  page.on("console", (message) => { if (message.type() === "error" && !message.text().startsWith("Ignored attempt to cancel a touchcancel event with cancelable=false")) assert.fail(message.text()); });
   await page.addInitScript(() => {
     globalThis.galleryChanged = () => { globalThis.playing = true; };
     globalThis.hold = false;
@@ -174,7 +175,7 @@ test("every choice is within reach of a thumb", { timeout: 180000 }, async () =>
   for (const box of await page.locator("#controls button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON()))) {
     assert.ok(box.left >= 0 && box.right <= 320 && box.width >= 44 && box.height >= 44, JSON.stringify(box));
   }
-  for (const [key, name] of [["Digit1", "Forest"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
+  for (const [key, name] of [["Digit1", "Forest"], ["Digit4", "Nacre"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
     await tapControl(page, page.locator("#controls button", { hasText: name }));
     await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", key);
     assert.deepEqual(await pressed(), [key, "KeyM"]);
@@ -187,11 +188,13 @@ test("every choice is within reach of a thumb", { timeout: 180000 }, async () =>
 });
 
 test("the keyboard still works, and a click on the control starts sound", { timeout: 180000 }, async () => {
-  const page = await open(await inChromium(), { viewport: { width: 640, height: 360 } });
+  const page = await open(await inChromium(), { viewport: { width: 640, height: 360 } }, { script: () => { const began = performance.now(); Date.now = () => 1700013600000 + performance.now() - began; } });
   await page.keyboard.press("f");
   await page.waitForFunction(() => document.fullscreenElement !== null);
   await page.keyboard.press("f");
   await page.waitForFunction(() => document.fullscreenElement === null);
+  await page.keyboard.press("4");
+  await page.waitForFunction(() => document.querySelector("[data-key=Digit4]").ariaPressed === "true");
   await page.keyboard.press("1");
   await page.waitForFunction(() => document.querySelector("[data-key=Digit1]").ariaPressed === "true");
   await page.keyboard.press("s");
@@ -261,4 +264,56 @@ test("an iPhone is told the way to the Home Screen", { timeout: 240000 }, async 
   assert.ok(x >= 0 && x + width <= tab.viewportSize().width);
   await gone(tab);
   await assertBare(tab);
+});
+
+test("Nacre opens directly, owns its sound, and participates in hourly selection", { timeout: 180000 }, async () => {
+  const page = await open(await inChromium(), { viewport: { width: 320, height: 180 } }, {
+    piece: "nacre",
+    script: () => {
+      const began = performance.now();
+      globalThis.wall = 1699995600000;
+      Date.now = () => wall + performance.now() - began;
+      globalThis.activeSources = new Set();
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (...args) {
+        if (this.buffer?.duration > 1) {
+          activeSources.add(this);
+          this.addEventListener("ended", () => activeSources.delete(this));
+        }
+        return start.apply(this, args);
+      };
+      const disconnect = AudioNode.prototype.disconnect;
+      AudioNode.prototype.disconnect = function (...args) {
+        activeSources.delete(this);
+        return disconnect.apply(this, args);
+      };
+      let report;
+      Object.defineProperty(window, "galleryChanged", {
+        get: () => report,
+        set: (fn) => { report = (...args) => { globalThis.selection = args; fn(...args); }; },
+      });
+    },
+  });
+  assert.equal(await page.evaluate(() => selection[0]), 3);
+  assert.equal(await heard(page), "waiting");
+  assert.equal(await page.evaluate(() => activeSources.size), 0);
+  await page.keyboard.press("Space");
+  await page.waitForFunction(() => activeSources.size > 0);
+  assert.ok(await page.evaluate(() => [...activeSources].every((s) => !s.loop && Math.abs(s.buffer.duration - 10) < 0.001)));
+  await page.keyboard.press("2");
+  await page.waitForFunction(() => selection[0] === 1 && activeSources.size > 0 && [...activeSources].every((s) => s.loop), null, { timeout: 3000, polling: 50 });
+  await page.keyboard.press("4");
+  await page.waitForFunction(() => selection[0] === 3 && activeSources.size > 0 && [...activeSources].every((s) => !s.loop));
+  await page.keyboard.press("m");
+  await page.waitForFunction(() => activeSources.size === 0, null, { timeout: 3000, polling: 50 });
+  await page.evaluate(() => { wall = 1699999200000; });
+  await page.waitForTimeout(300);
+  assert.deepEqual(await page.evaluate(() => selection), [3, 0, 2]);
+  await page.keyboard.press("s");
+  for (const [seconds, piece] of [[1699999200, 0], [1700002800, 3], [1700013600, 1], [1700020800, 2]]) {
+    await page.evaluate((seconds) => { wall = seconds * 1000; }, seconds);
+    await page.waitForFunction((piece) => selection[0] === piece && selection[1] === 1, piece);
+    assert.equal(await page.evaluate(() => activeSources.size), 0);
+    assert.equal(await heard(page), "off");
+  }
 });

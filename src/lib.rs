@@ -11,13 +11,17 @@ pub mod ribbons_audio;
 #[path = "pieces/ribbons/orbits.rs"]
 pub mod ribbons_orbits;
 
+#[path = "pieces/nacre/state.rs"]
+pub mod nacre_state;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Piece {
     Forest,
     Dice,
     Ribbons,
+    Nacre,
 }
-pub const PIECES: &[Piece] = &[Piece::Forest, Piece::Dice, Piece::Ribbons];
+pub const PIECES: &[Piece] = &[Piece::Forest, Piece::Dice, Piece::Ribbons, Piece::Nacre];
 
 pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {
     if count == 0 {

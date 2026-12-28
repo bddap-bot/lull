@@ -15,6 +15,10 @@ glass-like synthesized soundscape.
 The third is **[Ribbons](src/pieces/ribbons/README.md)**: translucent ribbons strung between
 sixteen circling bodies, which strike a soft string whenever a ribbon turns over.
 
+The fourth is **[Nacre · Cylinder garden](src/pieces/nacre/README.md)**: an engraved
+mineral estuary inside a rotating world, with fan-shaped vegetation, curved seas,
+and overlapping synthesized water washes.
+
 ## Visit and controls
 
 The gallery is at <https://bddap-bot.github.io/lull/>.
@@ -27,7 +31,7 @@ An iPhone lets no page go full screen. There, add lull to the Home Screen from S
 Share menu and open it from its icon: it runs without the browser's bars.
 
 Press **M** to toggle sound, **F** for fullscreen, **H** to show or hide the controls,
-**1** to select the forest, **2** for Dice, **3** for Ribbons, or **S** for hourly shuffle.
+**1** to select the forest, **2** for Dice, **3** for Ribbons, **4** for Nacre, or **S** for hourly shuffle.
 Native **Escape** exits.
 
 Shuffle uses a fixed integer hash of the UTC hour. Clients with the same catalog
@@ -52,7 +56,7 @@ on keyboard or pointer activity after a two-second grace period.
 `--mute` suppresses automatic native playback. `--clean` hides the controls.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
 `--measure` reports frame intervals and memory every 30 seconds.
-`--forest`, `--dice` or `--ribbons` opens that piece; in a browser, `?piece=forest` and so on.
+`--forest`, `--dice`, `--ribbons` or `--nacre` opens that piece; in a browser, `?piece=forest` and so on.
 
 ```sh
 rustup target add wasm32-unknown-unknown

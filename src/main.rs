@@ -99,6 +99,7 @@ async fn main() {
     }
     let mut forest = pieces::forest::Forest::new();
     let mut dice = pieces::dice::Dice::new();
+    let mut nacre: Option<pieces::nacre::Nacre> = None;
     let sounds = [
         load_sound_from_bytes(&forest.soundscape()).await.ok(),
         load_sound_from_bytes(&lull::dice_audio::soundscape())
@@ -115,6 +116,8 @@ async fn main() {
         1
     } else if args.iter().any(|x| x == "--ribbons") {
         2
+    } else if args.iter().any(|x| x == "--nacre") {
+        3
     } else {
         -1
     };
@@ -188,7 +191,7 @@ async fn main() {
         if is_key_pressed(KeyCode::S) {
             shuffle = true;
         }
-        for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3]
+        for (i, key) in [KeyCode::Key1, KeyCode::Key2, KeyCode::Key3, KeyCode::Key4]
             .iter()
             .enumerate()
         {
@@ -216,6 +219,11 @@ async fn main() {
             if let Some((i, _)) = active {
                 match lull::PIECES[i] {
                     lull::Piece::Ribbons => ribbons.hush(),
+                    lull::Piece::Nacre => {
+                        if let Some(nacre) = &nacre {
+                            nacre.hush();
+                        }
+                    }
                     _ => {
                         if let Some(sound) = &sounds[i] {
                             stop_sound(sound);
@@ -236,22 +244,21 @@ async fn main() {
             }
             active = requested.map(|i| (i, sound_clock()));
         }
+        let now = sound_clock();
+        if now != sound_moved.0 {
+            sound_moved = (now, t);
+        }
+        let heard = active.is_some() && t - sound_moved.1 < 0.3;
         match lull::PIECES[selected] {
             lull::Piece::Forest => {
                 forest.draw(t + offset, active.map(|(_, began)| sound_clock() - began))
             }
             lull::Piece::Dice => dice.draw(get_frame_time()),
+            lull::Piece::Nacre => nacre
+                .get_or_insert_with(pieces::nacre::Nacre::new)
+                .draw(get_frame_time(), heard),
             lull::Piece::Ribbons => {
-                // Notes struck while a browser holds its sound would all ring at once later.
-                // The sound's clock may stand still for a few frames as it plays.
-                let now = sound_clock();
-                if now != sound_moved.0 {
-                    sound_moved = (now, t);
-                }
-                ribbons.draw(
-                    get_frame_time(),
-                    active.is_some() && t - sound_moved.1 < 0.3,
-                );
+                ribbons.draw(get_frame_time(), heard);
             }
         }
         if !clean {
@@ -274,12 +281,13 @@ async fn main() {
                 lull::Piece::Forest => "MOONLIT FOREST",
                 lull::Piece::Dice => "DICE · INNER LIGHT",
                 lull::Piece::Ribbons => "RIBBONS",
+                lull::Piece::Nacre => "NACRE · CYLINDER GARDEN",
             };
             // Atlas growth must happen before any glyph using the old texture is queued.
             for (text, size) in [
                 ("lull", 30),
                 (title, 16),
-                ("1  Forest 2  Dice 3  Ribbons", 20),
+                ("1  Forest 2  Dice 3  Ribbons 4  Nacre", 20),
                 (footer, font_size as u16),
                 (&status, font_size as u16),
             ] {
@@ -297,7 +305,10 @@ async fn main() {
             draw_text("lull", 35., 48., 30., heading);
             let subheading = ink(Color::new(0.65, 0.76, 0.84, 0.8));
             draw_text(title, 36., 73., 16., subheading);
-            for (i, label) in ["1  Forest", "2  Dice", "3  Ribbons"].iter().enumerate() {
+            for (i, label) in ["1  Forest", "2  Dice", "3  Ribbons", "4  Nacre"]
+                .iter()
+                .enumerate()
+            {
                 let r = picker_rect(i);
                 draw_rectangle(r.x, r.y, r.w, r.h, Color::new(0.06, 0.10, 0.15, 0.9));
                 if selected == i {

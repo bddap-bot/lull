@@ -87,7 +87,7 @@ and stays silent while a browser holds the sound's clock.
 Manual mode pins a catalog entry. Shuffle mode hashes `floor(UTC seconds / 3600)`
 with fixed 64-bit operations. Selection is recomputed every frame, so a resumed
 browser catches up immediately. Clock synchronization is the operating system's
-responsibility. The catalog contains the forest, Dice and Ribbons. Manual selection uses keys or the
+responsibility. The catalog contains the forest, Dice, Ribbons and Nacre. Manual selection uses keys or the
 on-screen buttons. On the web those are HTML laid over the canvas (`web/controls.js`), since a
 browser goes full screen only from its own click event; every button but full screen sends the canvas the
 matching key press, and Rust reports back what is chosen and heard. A selection change stops the previous sound before starting
