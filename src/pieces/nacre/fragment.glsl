@@ -59,6 +59,7 @@ void vegetation(vec3 ro,vec3 rd,inout float closest,inout float id,inout vec3 no
  for(int i=0;i<80;i++) {
   if(entry>=closest || cell.y*0.65>15.0 || (rd.y>0.0 && ro.y+rd.y*entry>5.0)) break;
   vec2 center=plantCenter(cell);
+  if(center.x*direction.x>12.0)break;
   if(abs(center.x)<12.0 && center.y<15.0) {
    float seed=hash(cell);
    float base=relief(vec2(asin(center.x/R)*R,center.y));
@@ -72,40 +73,46 @@ void vegetation(vec3 ro,vec3 rd,inout float closest,inout float id,inout vec3 no
     float spread=shrub?0.27:(tall?0.145:0.23);
     float horizontal=dot(ray.xz,ray.xz);
     float along=dot(origin.xz,ray.xz);
-    vec2 stem=roots(horizontal,2.0*along,dot(origin.xz,origin.xz)-0.000169);
-    for(int j=0;j<2;j++) {
-     float dt=j==0?stem.x:stem.y;
-     float t=entry+dt;
-     vec3 at=origin+ray*dt;
-     if(dt>=0.0 && t<closest && at.y>=0.0 && at.y<height) {
-      closest=t;id=4.0+seed;normal=normalize(vec3(at.x,at.x*sway,at.z));leafUV=vec2(atan(at.z,at.x)*0.02,at.y*0.5);
-     }
-    }
-    for(int crown=0;crown<3;crown++) {
-     if(crown==2 && !tall)break;
-     float curvature=shrub?0.85:(tall?4.4:3.0);
-     float top=height*(1.0-float(crown)*(tall?0.26:0.33));
-     float tilt=0.40*sin(seed*31.0+float(crown)*2.3);
-     float azimuth=seed*6.2831853+float(crown)*1.7;
-     vec3 side=vec3(cos(azimuth)*cos(tilt),-sin(tilt),sin(azimuth)*cos(tilt));
-     vec3 vertical=vec3(cos(azimuth)*sin(tilt),cos(tilt),sin(azimuth)*sin(tilt));
-     vec3 across=vec3(-sin(azimuth),0,cos(azimuth));
-     vec3 stemOrigin=origin-vec3(0,top,0);
-     vec3 leafOrigin=vec3(dot(stemOrigin,side),dot(stemOrigin,vertical),dot(stemOrigin,across));
-     vec3 leafRay=vec3(dot(ray,side),dot(ray,vertical),dot(ray,across));
-     vec2 hits=roots(curvature*dot(leafRay.xz,leafRay.xz),leafRay.y+2.0*curvature*dot(leafOrigin.xz,leafRay.xz),leafOrigin.y+curvature*dot(leafOrigin.xz,leafOrigin.xz));
+    // No part of the plant leaves this cylinder: its crowns tilt and droop less than the margin.
+    vec2 span=roots(horizontal,2.0*along,dot(origin.xz,origin.xz)-(spread+0.07)*(spread+0.07));
+    span=vec2(max(span.x,0.0),min(span.y,closest-entry));
+    vec2 rise=origin.y+ray.y*span;
+    if(span.x<span.y && min(rise.x,rise.y)<height+0.11 && max(rise.x,rise.y)>0.0) {
+     vec2 stem=roots(horizontal,2.0*along,dot(origin.xz,origin.xz)-0.000169);
      for(int j=0;j<2;j++) {
-      float dt=j==0?hits.x:hits.y;
+      float dt=j==0?stem.x:stem.y;
       float t=entry+dt;
-      vec3 at=leafOrigin+leafRay*dt;
-      float a=atan(at.z,at.x);
-      float petal=spread*(0.84+0.16*cos(a*(tall?13.0:9.0)+seed*10.0))*(1.0-float(crown)*0.13);
-      if(dt>=0.0 && t<closest && length(at.xz)<petal && (origin+ray*dt).y>0.0) {
-       closest=t; id=4.0+seed; leafUV=at.xz;
-       normal=side*(2.0*curvature*at.x)+vertical+across*(2.0*curvature*at.z);
-       normal.y+=normal.x*sway;
-       normal=normalize(normal);
-       if(dot(normal,rd)>0.0)normal=-normal;
+      vec3 at=origin+ray*dt;
+      if(dt>=0.0 && t<closest && at.y>=0.0 && at.y<height) {
+       closest=t;id=4.0+seed;normal=normalize(vec3(at.x,at.x*sway,at.z));leafUV=vec2(atan(at.z,at.x)*0.02,at.y*0.5);
+      }
+     }
+     for(int crown=0;crown<3;crown++) {
+      if(crown==2 && !tall)break;
+      float curvature=shrub?0.85:(tall?4.4:3.0);
+      float top=height*(1.0-float(crown)*(tall?0.26:0.33));
+      float tilt=0.40*sin(seed*31.0+float(crown)*2.3);
+      float azimuth=seed*6.2831853+float(crown)*1.7;
+      vec3 side=vec3(cos(azimuth)*cos(tilt),-sin(tilt),sin(azimuth)*cos(tilt));
+      vec3 vertical=vec3(cos(azimuth)*sin(tilt),cos(tilt),sin(azimuth)*sin(tilt));
+      vec3 across=vec3(-sin(azimuth),0,cos(azimuth));
+      vec3 stemOrigin=origin-vec3(0,top,0);
+      vec3 leafOrigin=vec3(dot(stemOrigin,side),dot(stemOrigin,vertical),dot(stemOrigin,across));
+      vec3 leafRay=vec3(dot(ray,side),dot(ray,vertical),dot(ray,across));
+      vec2 hits=roots(curvature*dot(leafRay.xz,leafRay.xz),leafRay.y+2.0*curvature*dot(leafOrigin.xz,leafRay.xz),leafOrigin.y+curvature*dot(leafOrigin.xz,leafOrigin.xz));
+      for(int j=0;j<2;j++) {
+       float dt=j==0?hits.x:hits.y;
+       float t=entry+dt;
+       vec3 at=leafOrigin+leafRay*dt;
+       float a=atan(at.z,at.x);
+       float petal=spread*(0.84+0.16*cos(a*(tall?13.0:9.0)+seed*10.0))*(1.0-float(crown)*0.13);
+       if(dt>=0.0 && t<closest && length(at.xz)<petal && (origin+ray*dt).y>0.0) {
+        closest=t; id=4.0+seed; leafUV=at.xz;
+        normal=side*(2.0*curvature*at.x)+vertical+across*(2.0*curvature*at.z);
+        normal.y+=normal.x*sway;
+        normal=normalize(normal);
+        if(dot(normal,rd)>0.0)normal=-normal;
+       }
       }
      }
     }
@@ -194,15 +201,20 @@ void main() {
  float t=min(shell,end),id=0.0;
  bool hit=shell<end;
  if(hit)id=relief(groundUV(ro+rd*t))>0.0?1.0:2.0;
+ // Ribs reach 1.84 in from the wall; the rest of the margin covers the march's hit distance.
+ float hollow=R-1.87;
+ vec2 empty=roots(aa,2.0*bb,dot(oc,oc)-hollow*hollow);
  float march=0.015;
  for(int i=0;i<144;i++) {
+  if(march>empty.x)march=max(march,empty.y);
   if(march>=t)break;
   vec2 d=world(ro+rd*march);
   if(d.x<max(0.0008,march*0.00013)){hit=true;id=d.y;t=march;break;}
   march+=max(0.001,d.x*0.72);
  }
- vec3 n=hit?normalAt(ro+rd*t,t):vec3(0,1,0);
+ vec3 n=vec3(0,1,0);
  if(id==2.0)n=normalize(vec3(-(ro+rd*t).x,R-(ro+rd*t).y,0));
+ else if(hit)n=normalAt(ro+rd*t,t);
  vec2 leafUV=vec2(0);
  vegetation(ro,rd,t,id,n,leafUV);
  hit=hit||id>3.5;
