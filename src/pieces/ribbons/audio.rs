@@ -1,6 +1,9 @@
 use std::f32::consts::{FRAC_PI_2, TAU};
 
-use super::ribbons_orbits::{Moment, RADIUS};
+use super::{
+    ribbons_orbits::{Moment, RADIUS},
+    wav,
+};
 
 pub const RATE: u32 = 22050;
 const SECONDS: f32 = 5.;
@@ -129,24 +132,7 @@ fn ring(pitch: i32) -> Vec<[f32; 2]> {
 pub fn string(pitch: i32) -> [Vec<u8>; 2] {
     let left = ring(pitch);
     let right: Vec<[f32; 2]> = left.iter().map(|[l, r]| [*r, *l]).collect();
-    [wav(&left), wav(&right)]
-}
-
-fn wav(frames: &[[f32; 2]]) -> Vec<u8> {
-    let bytes = (frames.len() * 4) as u32;
-    let mut wav = Vec::with_capacity(bytes as usize + 44);
-    wav.extend(b"RIFF");
-    wav.extend((bytes + 36).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    wav.extend(RATE.to_le_bytes());
-    wav.extend((RATE * 4).to_le_bytes());
-    wav.extend([4, 0, 16, 0]);
-    wav.extend(b"data");
-    wav.extend(bytes.to_le_bytes());
-    for sample in frames.iter().flatten() {
-        wav.extend(((sample.clamp(-1., 1.) * i16::MAX as f32) as i16).to_le_bytes());
-    }
-    wav
+    [wav(&left, RATE), wav(&right, RATE)]
 }
 
 #[cfg(test)]

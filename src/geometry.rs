@@ -72,8 +72,6 @@ pub struct View {
     pub time: f32,
     /// Toward the moon as the sky shows it.
     pub moon: Vec3,
-    /// Seconds into the loop of the wind's gusts.
-    pub wind: f32,
 }
 impl View {
     /// For what needs nothing but its matrix.
@@ -83,14 +81,13 @@ impl View {
             eye: Vec3::ZERO,
             time: 0.,
             moon: Vec3::ZERO,
-            wind: 0.,
         }
     }
-    fn uniforms(&self) -> [f32; 24] {
-        let mut all = [0.; 24];
+    fn uniforms(&self) -> [f32; 23] {
+        let mut all = [0.; 23];
         all[..16].copy_from_slice(&self.matrix.to_cols_array());
         all[16..20].copy_from_slice(&self.eye.extend(self.time).to_array());
-        all[20..].copy_from_slice(&self.moon.extend(self.wind).to_array());
+        all[20..].copy_from_slice(&self.moon.to_array());
         all
     }
 }
@@ -154,7 +151,7 @@ fn shader(vertex: &str, fragment: &str, textures: Vec<String>) -> miniquad::Shad
                 uniforms: vec![
                     UniformDesc::new("mvp", UniformType::Mat4),
                     UniformDesc::new("Eye", UniformType::Float4),
-                    UniformDesc::new("MoonSeen", UniformType::Float4),
+                    UniformDesc::new("MoonSeen", UniformType::Float3),
                 ],
             },
         },

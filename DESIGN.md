@@ -12,10 +12,10 @@ subtle auroral veil.
 The eye wanders by up to half a metre along three slow swings and never turns, so near trees
 slide past far ones while the moon keeps its place.
 
-`forest_audio.rs` sums a few slow beats into gusts and lulls, and everything the wind
-moves follows them. Noise in the sound grows and brightens with a gust; `forest/wind.rs`
-gives the shaders the same beats, read from the sound's own clock, and hurries or holds
-back until they agree when sound starts late. A gust crosses the forest at 4 m/s, so
+`forest_audio.rs` sums four slow beats into gusts and lulls, and everything the wind moves
+follows them, sound and picture alike. Each beat turns a whole number of times an hour, so the
+wind never keeps time yet comes round when the shaders' clock does; `forest/wind.rs` gives the
+shaders the same beats. A gust crosses the forest at 4 m/s, so
 trees upwind bow before those downwind. A trunk bends more the higher up, with
 the square of the wind, and swings at a rate of its own, slower the taller it is; each
 bough adds its own slower or quicker nod, least where it rests on the snow. The green of
@@ -82,9 +82,23 @@ reaching each bough through the crowns is worked out once and stored in the vert
 Foliage alpha becomes multisample coverage, so nothing needs sorting, and sprays gain
 coverage with distance to stay dense as the texture shrinks.
 
-The audio loop combines filtered seeded noise for wind, louder and brighter in a gust, and for water with decaying
-bubble oscillators. A two-second overlap smooths the loop seam. It is synthesized
-at startup, never fetched. Output has a conservative gain and an explicit mute.
+The forest is heard as five looping layers with details over them (`forest_audio.rs`, played by
+`forest/sound.rs`). The layers are noise shaped into deep wind, a wood on either side, needles, and
+the rush of the stream. They last from 17 to 31 seconds, all different. The winds' volumes follow
+the gusts, those on the left a little before those on the right, and each strays a little by itself,
+out of step with its loop. A layer's filters run round the end of its loop into the beginning, so
+the loop is continuous when played at the device's own sample rate, which is the rate everything is
+made at.
+
+Whatever could be known again is a detail, made as it happens from a seed of its own: the stream's
+babble, which is strewn anew every second or so from hundreds of bubbles, each a tone that dies away
+and sometimes rises; a gurgle under the bank, shelf ice ticking, snow sliding off a bough in a
+middling wind, a frost crack, and in lulls an owl that its mate sometimes answers. The elk's hooves
+are heard as they fall, in snow or in the stream. Making a sound rests often, so it takes a few
+milliseconds of as many frames as it needs; the native build makes the layers before its first frame
+instead. While the page is hidden nothing is drawn: the layers go on as loud as they were, and
+details stay away until it is seen again. Once made, the layers never stop; muting or choosing
+another piece only turns them down to nothing.
 
 Ribbons has no loop: its motion strikes single strings, loaded when the piece is first shown,
 and stays silent while a browser holds the sound's clock.
@@ -97,7 +111,7 @@ browser catches up immediately. Clock synchronization is the operating system's
 responsibility. The catalog contains the forest, Dice, Ribbons and Nacre. Manual selection uses keys or the
 on-screen buttons. On the web those are HTML laid over the canvas (`web/controls.js`), since a
 browser goes full screen only from its own click event; every button but full screen sends the canvas the
-matching key press, and Rust reports back what is chosen and heard. A selection change stops the previous sound before starting
+matching key press, and Rust reports back what is chosen and heard. A selection change silences the previous piece before starting
 the selected piece's sound; mute persists through hourly changes. Visual and audio
 crossfades remain future work. Dice owns its simulation, shader, and synthesis
 under `src/pieces/dice/`.

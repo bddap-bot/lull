@@ -5,8 +5,9 @@ browsers and native desktops, written in Rust. Each piece owns its visual world
 and its synthesized soundscape.
 
 The first is **Moonlit forest**: snow-laden spruce and fir on rolling ground, a winding
-stream, slow snowfall, a pale auroral veil, and an occasional distant elk. Water
-and wind are synthesized locally. There are no downloaded art or audio assets.
+stream, slow snowfall, a pale auroral veil, and an occasional distant elk. You hear
+wind and water, ticking ice, snow sliding from boughs and now and then an owl, all
+synthesized locally. There are no downloaded art or audio assets.
 
 The second is **[Dice · Inner light](src/pieces/dice/README.md)**: five slowly
 tumbling Platonic solids, carved edge frames, mirrored interiors and a quiet

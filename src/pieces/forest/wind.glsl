@@ -1,12 +1,10 @@
 uniform vec4 Eye;
-// Toward the moon, and seconds into the loop of gusts.
-uniform vec4 MoonSeen;
 // How hard it blows at a spot, from still to one, gusts reaching what lies downwind later.
 float gust(vec2 at){
- return CALM+dot(STRENGTHS,cos(BEATS*(MoonSeen.w-dot(at-HEARD,WIND)/PACE)+PHASES));
+ return CALM+dot(STRENGTHS,cos(BEATS*(Eye.w-dot(at-HEARD,WIND)/PACE)+PHASES));
 }
 // How far gusts have carried the air beyond the steady breeze, in seconds of full wind.
-float gusted(){return dot(STRENGTHS/BEATS,sin(BEATS*MoonSeen.w+PHASES));}
+float gusted(){return dot(STRENGTHS/BEATS,sin(BEATS*Eye.w+PHASES));}
 // A whole number of turns an hour, since the clock starts over every hour, and a starting phase.
 float turning(float turns){return 6.2831853*fract(fract(floor(turns)*Eye.w/3600.0)+turns);}
 // The way a crown leans and swings, in shares of its reach. Drag grows as the square of the wind.

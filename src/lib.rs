@@ -1,3 +1,6 @@
+mod wav;
+pub use wav::wav;
+
 #[path = "pieces/forest_audio.rs"]
 pub mod forest_audio;
 

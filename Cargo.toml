@@ -16,3 +16,8 @@ opt-level = 3
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
+
+# The release starts a sound over when it loops in the middle of a buffer, which is heard as a
+# click. This is https://github.com/not-fl3/quad-snd/pull/62, until a release has it.
+[patch.crates-io]
+quad-snd = { git = "https://github.com/not-fl3/quad-snd", rev = "c92d9ebbddb7c817bbee579fecfacef709f1b0c5" }

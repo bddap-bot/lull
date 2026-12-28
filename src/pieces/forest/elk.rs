@@ -604,6 +604,14 @@ pub struct Elk {
     ways: [Way; 2],
     skin: MovingGeometry,
     cast: MovingGeometry,
+    /// When its hooves were last followed.
+    followed: f64,
+}
+
+/// Where a hoof falls, and whether into the stream.
+pub struct Hoof {
+    pub at: Vec2,
+    pub wet: bool,
 }
 
 impl Elk {
@@ -647,7 +655,23 @@ impl Elk {
             ways,
             skin,
             cast,
+            followed: 0.,
         }
+    }
+
+    /// The hooves that have fallen since it was last asked, if that was just before.
+    pub fn hooves(&mut self, seconds: f64) -> Vec<Hoof> {
+        let before = std::mem::replace(&mut self.followed, seconds);
+        if seconds - before > 1. {
+            return vec![];
+        }
+        let (Some((visit, into)), Some((same, from))) = (visit(seconds), visit(before)) else {
+            return vec![];
+        };
+        if visit != same {
+            return vec![];
+        }
+        fallen(&self.ways[visit as usize % 2], from, into)
     }
 
     pub fn draw(&self, seconds: f64, view: &View) {
@@ -664,6 +688,23 @@ impl Elk {
         self.cast.draw(ground.as_flattened(), view);
         self.skin.draw(&body.skin.vertices, view);
     }
+}
+
+/// The hooves that fall between two moments of a visit.
+fn fallen(way: &Way, from: f32, into: f32) -> Vec<Hoof> {
+    let [before, now] = [from, into].map(|seconds| walked(seconds, way.stop).0);
+    let falls = |&(root, _, turn): &(Vec3, f32, f32)| {
+        let (stands, lifted) = way.hoof(now, turn);
+        (lifted == 0. && way.hoof(before, turn).1 > 0.).then(|| {
+            let at = way.at(stands + root.x).0;
+            let wet = inland(at) < 0.;
+            Hoof { at, wet }
+        })
+    };
+    if now > way.length() {
+        return vec![];
+    }
+    LEGS.iter().filter_map(falls).collect()
 }
 
 /// The snow about it, and how much of the moon it takes from each spot.
@@ -829,6 +870,35 @@ mod tests {
                 "{} {lowest}",
                 way.back
             );
+        }
+    }
+
+    #[test]
+    fn every_hoof_is_heard_as_it_falls_in_snow_or_water() {
+        let snow = snow();
+        for way in ways(&snow) {
+            let mut fell = vec![];
+            for pair in visit_along(&way).windows(2) {
+                let (far, brisk) = walked(pair[1], way.stop);
+                let soles = stand(&snow, &way, far, brisk).1.map(|leg| leg.sole);
+                for hoof in fallen(&way, pair[0], pair[1]) {
+                    let near = soles
+                        .iter()
+                        .filter(|sole| sole.y - snow.footing(vec2(sole.x, sole.z)) < 1e-4)
+                        .map(|sole| vec2(sole.x, sole.z).distance(hoof.at))
+                        .fold(f32::MAX, f32::min);
+                    assert!(near < 0.15, "a hoof heard {near} m from any that stands");
+                    fell.push(hoof);
+                }
+            }
+            let strides = way.length() / STRIDE;
+            assert!(
+                (fell.len() as f32 - 4. * strides).abs() < 5.,
+                "{}",
+                fell.len()
+            );
+            let wading = fell.iter().filter(|hoof| hoof.wet).count();
+            assert!((6..40).contains(&wading), "{wading} of {}", fell.len());
         }
     }
 

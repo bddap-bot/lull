@@ -1,5 +1,6 @@
 use crate::geometry::{Drawing, StaticGeometry, View};
 use conifer::{Stand, Tree};
+use lull::forest_audio::Detail;
 use macroquad::prelude::*;
 
 mod air;
@@ -7,6 +8,7 @@ mod atlas;
 mod conifer;
 mod elk;
 mod snow;
+mod sound;
 mod stream;
 mod wind;
 
@@ -32,7 +34,7 @@ pub struct Forest {
     snowfall: [StaticGeometry; 2],
     elk: elk::Elk,
     sky: Material,
-    wind: wind::Wind,
+    sound: sound::Soundscape,
 }
 
 fn hash(n: u32) -> f32 {
@@ -147,11 +149,9 @@ fn trees() -> Vec<Tree> {
 }
 
 impl Forest {
-    pub fn soundscape(&self) -> Vec<u8> {
-        lull::forest_audio::forest_wav()
-    }
-
-    pub fn new() -> Self {
+    /// `sound_rate` is the device's own, or the sound clicks where it loops. Each seed strews the
+    /// small sounds differently.
+    pub fn new(sound_rate: u32, seed: u32) -> Self {
         let trees = trees();
         let conifers = conifer::upload(&trees, snow::from_moon());
         let (stones, rocks) = (snow::stones(), stream::rocks());
@@ -192,12 +192,23 @@ impl Forest {
             snowfall,
             elk,
             sky,
-            wind: Default::default(),
+            sound: sound::Soundscape::new(sound_rate, seed),
         }
     }
 
-    /// `heard` is how much of the soundscape has played, if it is.
-    pub fn draw(&mut self, seconds: f64, heard: Option<f64>) {
+    pub fn hush(&mut self) {
+        self.sound.hush();
+    }
+
+    pub fn draw(&mut self, seconds: f64, heard: bool) {
+        let hooves = self.elk.hooves(seconds).into_iter().map(|hoof| {
+            let to = hoof.at - vec2(EYE.x, EYE.z);
+            Detail::Hoof {
+                aside: to.x / to.length(),
+                wet: hoof.wet,
+            }
+        });
+        self.sound.play(seconds, hooves, heard);
         let t = seconds as f32;
         // Geometry masks alpha writes; the canvas must still clear to opaque.
         #[cfg(target_arch = "wasm32")]
@@ -230,7 +241,6 @@ impl Forest {
             matrix: macroquad::camera::Camera::matrix(&camera),
             eye: camera.position,
             time: (seconds % 3600.) as f32,
-            wind: self.wind.blow(seconds, heard),
             moon: moon(screen_width() / screen_height()),
         };
         self.conifers.trees.draw(&view);

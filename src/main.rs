@@ -13,6 +13,7 @@ extern "C" {
     fn screensaver_page() -> i32;
     fn initial_piece() -> i32;
     fn sound_seconds() -> f64;
+    fn sound_rate() -> f64;
     fn gallery_changed(piece: i32, shuffle: i32, sound: i32);
 }
 /// `web/controls.js` reads these by number.
@@ -32,6 +33,18 @@ fn sound_clock() -> f64 {
     #[cfg(not(target_arch = "wasm32"))]
     {
         get_time()
+    }
+}
+/// How many samples a second the device plays.
+fn device_rate() -> u32 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        unsafe { sound_rate() as u32 }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        // What quad-snd mixes at.
+        44100
     }
 }
 fn epoch() -> u64 {
@@ -97,15 +110,12 @@ async fn main() {
             );
         }
     }
-    let mut forest = pieces::forest::Forest::new();
+    let mut forest = pieces::forest::Forest::new(device_rate(), epoch() as u32);
     let mut dice = pieces::dice::Dice::new();
     let mut nacre: Option<pieces::nacre::Nacre> = None;
-    let sounds = [
-        load_sound_from_bytes(&forest.soundscape()).await.ok(),
-        load_sound_from_bytes(&lull::dice_audio::soundscape())
-            .await
-            .ok(),
-    ];
+    let dice_sound = load_sound_from_bytes(&lull::dice_audio::soundscape())
+        .await
+        .ok();
     let mut ribbons = pieces::ribbons::Ribbons::new(epoch() / 3600);
     #[cfg(target_arch = "wasm32")]
     let initial = unsafe { initial_piece() };
@@ -122,8 +132,7 @@ async fn main() {
         -1
     };
     let mut manual = initial.max(0) as usize;
-    // The piece heard, and when on the sound's clock it began.
-    let mut active: Option<(usize, f64)> = None;
+    let mut active: Option<usize> = None;
     let mut sound = Sound::Waiting;
     let mut sound_moved = (sound_clock(), f64::NEG_INFINITY);
     let mut shuffle = initial < 0;
@@ -215,24 +224,25 @@ async fn main() {
             gallery_changed(selected as i32, shuffle as i32, sound as i32);
         }
         let requested = (sound == Sound::On).then_some(selected);
-        if active.map(|(i, _)| i) != requested {
-            if let Some((i, _)) = active {
+        if active != requested {
+            if let Some(i) = active {
                 match lull::PIECES[i] {
+                    lull::Piece::Forest => forest.hush(),
                     lull::Piece::Ribbons => ribbons.hush(),
                     lull::Piece::Nacre => {
                         if let Some(nacre) = &nacre {
                             nacre.hush();
                         }
                     }
-                    _ => {
-                        if let Some(sound) = &sounds[i] {
+                    lull::Piece::Dice => {
+                        if let Some(sound) = &dice_sound {
                             stop_sound(sound);
                         }
                     }
                 }
             }
-            if let Some(i) = requested {
-                if let Some(Some(sound)) = sounds.get(i) {
+            if requested.map(|i| lull::PIECES[i]) == Some(lull::Piece::Dice) {
+                if let Some(sound) = &dice_sound {
                     play_sound(
                         sound,
                         PlaySoundParams {
@@ -242,7 +252,7 @@ async fn main() {
                     );
                 }
             }
-            active = requested.map(|i| (i, sound_clock()));
+            active = requested;
         }
         let now = sound_clock();
         if now != sound_moved.0 {
@@ -250,9 +260,7 @@ async fn main() {
         }
         let heard = active.is_some() && t - sound_moved.1 < 0.3;
         match lull::PIECES[selected] {
-            lull::Piece::Forest => {
-                forest.draw(t + offset, active.map(|(_, began)| sound_clock() - began))
-            }
+            lull::Piece::Forest => forest.draw(t + offset, heard),
             lull::Piece::Dice => dice.draw(get_frame_time()),
             lull::Piece::Nacre => nacre
                 .get_or_insert_with(pieces::nacre::Nacre::new)
@@ -267,7 +275,7 @@ async fn main() {
             } else {
                 "Selected piece"
             };
-            let audio = if matches!(sounds.get(selected), Some(None)) {
+            let audio = if lull::PIECES[selected] == lull::Piece::Dice && dice_sound.is_none() {
                 "Audio unavailable"
             } else if sound == Sound::On {
                 "Sound on · M mute"

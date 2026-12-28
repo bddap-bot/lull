@@ -399,7 +399,6 @@ fn mirrored() -> View {
         eye,
         time: 0.,
         moon: Vec3::ZERO,
-        wind: 0.,
     }
 }
 

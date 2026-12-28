@@ -4,15 +4,7 @@ pub fn soundscape() -> Vec<u8> {
     let rate = 24000u32;
     let seconds = 96;
     let count = rate as usize * seconds;
-    let mut wav = Vec::with_capacity(44 + count * 4);
-    wav.extend(b"RIFF");
-    wav.extend((36 + count as u32 * 4).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    wav.extend(rate.to_le_bytes());
-    wav.extend((rate * 4).to_le_bytes());
-    wav.extend([4, 0, 16, 0]);
-    wav.extend(b"data");
-    wav.extend((count as u32 * 4).to_le_bytes());
+    let mut frames = Vec::with_capacity(count);
     for i in 0..count {
         let phase = i as f64 / count as f64;
         let mut stereo = [0.; 2];
@@ -27,11 +19,9 @@ pub fn soundscape() -> Vec<u8> {
             stereo[0] += sample * (0.7 - pan);
             stereo[1] += sample * (0.7 + pan);
         }
-        for sample in stereo {
-            wav.extend(((sample * 12. * i16::MAX as f64) as i16).to_le_bytes());
-        }
+        frames.push(stereo.map(|sample| (sample * 12.) as f32));
     }
-    wav
+    crate::wav(&frames, rate)
 }
 
 #[cfg(test)]

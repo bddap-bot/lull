@@ -1,7 +1,7 @@
 uniform sampler2D Ripples;
 uniform sampler2D Mirror;
 uniform vec4 Eye;
-uniform vec4 MoonSeen;
+uniform vec3 MoonSeen;
 varying vec3 world;
 varying vec4 run;
 varying vec4 heading;
@@ -77,11 +77,11 @@ void main(){
  // Steep ripples see over the top of the picture, to nothing but sky.
  vec4 shore=texture2D(Mirror,spotted*0.5+0.5,1.5)*(1.0-smoothstep(0.7,1.0,spotted.y));
  float open=1.0-0.50*shore.a;
- vec3 aside=normalize(bounced)-MoonSeen.xyz;
+ vec3 aside=normalize(bounced)-MoonSeen;
  float off=length(aside);
  // On the line to the moon nearly every crest is steep enough to flash, and ever fewer beside it,
  // which leaves the water there clear to its bed. Those too fine to draw join them in a glow.
- vec3 column=reflect(-toEye,normalize(vec3(-0.15*tilt.x,1.0,-0.15*tilt.y)))-MoonSeen.xyz;
+ vec3 column=reflect(-toEye,normalize(vec3(-0.15*tilt.x,1.0,-0.15*tilt.y)))-MoonSeen;
  float path=bell(column.x/0.095)*bell(column.y/mix(2.2,0.8,smoothstep(-0.05,0.25,column.y)));
  float glow=path*path*(0.65+0.7*middle.b)*(0.4+0.6*open);
  // Far off, seen at a glance, the whole width of moonlit water catches some of it.
@@ -133,7 +133,7 @@ void main(){
  float thick=smoothstep(0.02,0.42,inside);
  vec2 swell=(cells.rg-0.5)*0.10+(frost-0.5)*0.05;
  vec3 glance=reflect(-toEye,normalize(vec3(-swell.x,1.0,-swell.y)));
- float sheen=bell(length(glance-MoonSeen.xyz)/0.20)*moonlit;
+ float sheen=bell(length(glance-MoonSeen)/0.20)*moonlit;
  float seam=(1.0-smoothstep(0.0,0.030,abs(cells.b-0.52)))*smoothstep(0.03,0.10,inside);
  float bubbles=smoothstep(0.64,0.74,grain.b)*(1.0-thick);
  vec3 plate=mix(vec3(0.135,0.235,0.335),vec3(0.35,0.50,0.635),clamp(0.85*thick+0.7*(frost-0.5)+0.10,0.0,1.0));

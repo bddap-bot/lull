@@ -50,19 +50,11 @@ impl Washes {
 pub fn wash(seed: u32) -> Vec<u8> {
     let rate = 24000u32;
     let count = rate * 10;
-    let mut wav = Vec::with_capacity(44 + count as usize * 4);
-    wav.extend(b"RIFF");
-    wav.extend((36 + count * 4).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    wav.extend(rate.to_le_bytes());
-    wav.extend((rate * 4).to_le_bytes());
-    wav.extend([4, 0, 16, 0]);
-    wav.extend(b"data");
-    wav.extend((count * 4).to_le_bytes());
+    let mut frames = vec![[0.; 2]; count as usize];
     let mut rng = seed.wrapping_add(17);
     let mut low = [0.; 2];
     let mut mid = [0.; 2];
-    for i in 0..count {
+    for (i, frame) in frames.iter_mut().enumerate() {
         let t = i as f64 / rate as f64;
         let envelope = (std::f64::consts::PI * t / 10.).sin().powi(2);
         for channel in 0..2 {
@@ -80,10 +72,10 @@ pub fn wash(seed: u32) -> Vec<u8> {
                 * (1. - (-bubble_t * 180.).exp());
             let sample =
                 envelope * (low[channel] * 1.05 + mid[channel] * ripples * 0.14 + bubble * 0.025);
-            wav.extend(((sample.clamp(-0.95, 0.95) * i16::MAX as f64) as i16).to_le_bytes());
+            frame[channel] = sample.clamp(-0.95, 0.95) as f32;
         }
     }
-    wav
+    crate::wav(&frames, rate)
 }
 
 fn hash_grid(x: i32, y: i32) -> f32 {
