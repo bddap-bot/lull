@@ -261,8 +261,8 @@ impl Layer {
             Self::LeftWood => {
                 let parts = [
                     part(340., 1., 0.8),
-                    part(620., 8., 3.),
-                    part(960., 8., 1.8),
+                    part(620., 2.5, 1.2),
+                    part(960., 2.5, 0.6),
                     part(1500., 0.7, 0.1),
                 ];
                 wind(rate, 19., 24, &parts, 0.9, -0.55).await
@@ -270,8 +270,8 @@ impl Layer {
             Self::RightWood => {
                 let parts = [
                     part(270., 1., 0.8),
-                    part(470., 8., 3.),
-                    part(740., 8., 1.8),
+                    part(470., 2.5, 1.2),
+                    part(740., 2.5, 0.6),
                     part(1300., 0.7, 0.1),
                 ];
                 wind(rate, 21., 37, &parts, 0.9, 0.55).await
@@ -309,11 +309,11 @@ impl Layer {
         let stray = (0.17 * self.swells().map(turn).iter().sum::<f32>()).exp();
         stray
             * match self {
-                Self::DeepWind => 0.06 + 0.40 * gust(seconds),
-                Self::LeftWood => 0.85 * gust(seconds + LEAD).powf(1.6),
-                Self::RightWood => 0.85 * gust(seconds - LEAD).powf(1.6),
+                Self::DeepWind => 0.075 + 0.52 * gust(seconds),
+                Self::LeftWood => 0.55 * gust(seconds + LEAD).powf(2.1),
+                Self::RightWood => 0.55 * gust(seconds - LEAD).powf(2.1),
                 Self::Needles => 0.15 * gust(seconds).powf(2.4),
-                Self::Rush => 0.12,
+                Self::Rush => 0.16,
             }
     }
 }
