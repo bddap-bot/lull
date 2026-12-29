@@ -3,7 +3,7 @@
 A forest floor under heavy cover, with a creek a hand wide, which goes through the year.
 
 - picture: in progress
-- sound: in progress
+- sound: finished
 
 Until both read `finished`, only the direct address opens the piece: `?piece=loam`, or `--loam`
 natively. Then its `listed` in the catalog goes true and its name into `web/pieces`.
@@ -61,10 +61,10 @@ lines of four bars, never the same twice, and the last chord of the last line ri
 | | tuning | how it is played |
 |---|---|---|
 | thaw, spring | DADGAD | open, rising, quickest in spring, the thumb keeping time |
-| summer | open G | slow, much of it with a glass on the strings |
-| leaf fall | standard | slower, a bass that walks down under a tune that sinks |
+| summer | open G | slow, some of it with a glass on the strings |
+| leaf fall | standard | unhurried, a bass that walks down under a tune that sinks |
 | late fall | open D minor | the pace falls away |
-| winter | a fourth low | few notes, harmonics, the melody often on the thick strings, a longer room |
+| winter | a fourth low | few notes, harmonics, the melody often on the thick strings, a slightly longer room |
 
 It begins, as a page's sound does, with a touch. Whoever comes in the middle of a line hears it from
 there.

@@ -26,6 +26,7 @@ pub struct Take {
     pub acts: Vec<Act>,
     pub setup: Setup,
     near: f32,
+    loud: f32,
 }
 
 /// What is played while the year stands at a stop. The last line rings on over the jump.
@@ -37,6 +38,7 @@ pub fn takes(stop: u64) -> Vec<Take> {
         acts: line.acts,
         setup: tune.setup(),
         near: tune.manner.near,
+        loud: tune.manner.loud,
     };
     tune.lines(STAY as f32).into_iter().map(take).collect()
 }
@@ -56,8 +58,10 @@ impl Take {
     /// Plays it, near enough to a quiet microphone that a hard note leans on it.
     pub async fn frames(&self, rate: f32) -> Vec<[f32; 2]> {
         const CEILING: f32 = 0.55;
-        /// What a line comes to on the whole. One that strays from it is brought halfway back.
-        const USUAL: f32 = 0.032;
+        /// What a line comes to on the whole. One that strays from it is brought most of the way back.
+        /// A season that is played softly is softer still.
+        const USUAL: f32 = 0.034;
+        let usual = USUAL * (self.loud / 0.6).sqrt();
         let mut frames = guitar::play(&self.setup, &self.acts, self.lasting, rate).await;
         let count = frames.len();
         let end = 2.5 * rate;
@@ -67,7 +71,7 @@ impl Take {
             rest().await;
         }
         let comes_to = self.near * (power / count as f32).sqrt();
-        let near = self.near * (USUAL / comes_to.max(1e-6)).sqrt().clamp(0.5, 2.);
+        let near = self.near * (usual / comes_to.max(1e-6)).powf(0.7).clamp(0.4, 2.5);
         for (i, frame) in frames.iter_mut().enumerate() {
             if i % 8192 == 0 {
                 rest().await;
@@ -232,7 +236,14 @@ mod tests {
             for (string, at) in of(|deed| matches!(deed, Deed::Lift { .. })) {
                 let fresh =
                     |hit: &&(usize, f32)| hit.0 == string && (0. ..0.2).contains(&(at - hit.1));
-                assert_eq!(struck.iter().find(fresh), None, "{} at {at}", take.begins);
+                // Unless to strike it again.
+                let again =
+                    |hit: &(usize, f32)| hit.0 == string && (0. ..0.2).contains(&(hit.1 - at));
+                let fresh = struck
+                    .iter()
+                    .find(fresh)
+                    .filter(|_| !struck.iter().any(again));
+                assert_eq!(fresh, None, "{} at {at}", take.begins);
             }
         }
     }

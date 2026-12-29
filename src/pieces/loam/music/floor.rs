@@ -9,14 +9,16 @@ use std::f32::consts::TAU;
 
 type Frame = [f32; 2];
 
-pub const DRIPS: usize = 7;
+pub const DRIPS: usize = 19;
 pub const LEAVES: usize = 5;
-pub const BIRDS: usize = 9;
+pub const BIRDS: usize = 14;
+/// The creek is two loops that drift against each other, so that it does not repeat.
+const CREEKS: [f32; 2] = [29., 21.];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Voice {
     /// These go round without a seam.
-    Creek,
+    Creek(usize),
     /// The same water under ice.
     Under,
     Air,
@@ -31,7 +33,7 @@ pub enum Voice {
 
 pub fn voices() -> impl Iterator<Item = Voice> {
     use Voice::*;
-    [Creek, Under, Air, Crickets, Rustle]
+    [Creek(0), Creek(1), Under, Air, Crickets, Rustle]
         .into_iter()
         .chain((0..DRIPS).map(Drip))
         .chain((0..LEAVES).map(Leaf))
@@ -54,10 +56,12 @@ fn bubble(frames: &mut [Frame], at: usize, pitch: f32, loud: f32, aside: f32, ra
     let count = (5. * lasting * rate) as usize;
     let long = frames.len();
     let mut phase = 0.;
+    let (mut rings, dies) = (loud, (-1. / (lasting * rate)).exp());
     for i in 0..count {
         let t = i as f32 / rate;
         phase += pitch * (1. + 0.1 * t / (5. * lasting)) / rate;
-        let x = (TAU * phase).sin() * (-t / lasting).exp() * (t * 900.).min(1.) * loud;
+        let x = (TAU * phase).sin() * rings * (t * 900.).min(1.);
+        rings *= dies;
         let frame = &mut frames[(at + i) % long];
         for k in 0..2 {
             frame[k] += x * sides[k];
@@ -68,11 +72,16 @@ fn bubble(frames: &mut [Frame], at: usize, pitch: f32, loud: f32, aside: f32, ra
 impl Voice {
     pub async fn frames(self, rate: f32) -> Vec<Frame> {
         match self {
-            Voice::Creek | Voice::Under => {
+            Voice::Creek(_) | Voice::Under => {
                 let under = self == Voice::Under;
-                let seconds = if under { 19. } else { 31. };
+                let which = if let Voice::Creek(which) = self {
+                    which
+                } else {
+                    0
+                };
+                let seconds = if under { 19. } else { CREEKS[which] };
                 let mut frames = vec![[0.; 2]; (seconds * rate) as usize];
-                let mut random = Random::new(if under { 61 } else { 60 });
+                let mut random = Random::new(if under { 61 } else { 60 + 5 * which as u32 });
                 // Each little fall has its own few pitches and comes in spells.
                 let falls: Vec<[f32; 4]> = (0..if under { 5 } else { 11 })
                     .map(|_| {
@@ -95,7 +104,7 @@ impl Voice {
                     let [pitch, aside, turn, spells] = falls[random.count(0, falls.len() - 1)];
                     let spell = 0.5 + 0.5 * (TAU * spells * at / seconds + turn).sin();
                     // Many small ones, and none that stands out.
-                    let loud = 0.020 * random.share().powi(3) * (0.3 + spell);
+                    let loud = 0.010 * random.share().powi(2) * (0.4 + spell);
                     let pitch = pitch * random.range(-0.35, 0.5).exp2();
                     let begin = (at * rate) as usize % frames.len();
                     bubble(&mut frames, begin, pitch, loud, aside, rate);
@@ -114,9 +123,11 @@ impl Voice {
                             let turn = TAU * (i % long) as f32 / long as f32;
                             if i % 64 == 0 {
                                 let waver = (5. * turn + ear as f32).sin() + (13. * turn).sin();
-                                swell = 0.0052 + 0.0011 * waver;
+                                swell = 0.0085 + 0.0016 * waver;
                             }
-                            let noise = crate::noise::hash((i % long) as i32, ear) * 2. - 1.;
+                            let noise =
+                                crate::noise::hash((i % long) as i32, ear + 2 * which as i32) * 2.
+                                    - 1.;
                             let (_, x) = band.through(noise, 1900., 0.5, rate);
                             if i >= 8192 {
                                 frames[i % long][ear as usize] += swell * x;
@@ -147,19 +158,24 @@ impl Voice {
                 frames
             }
             Voice::Crickets => {
-                let seconds = 13.;
+                let seconds = 23.;
                 let mut frames = vec![[0.; 2]; (seconds * rate) as usize];
                 let long = frames.len();
                 let mut random = Random::new(63);
-                for _ in 0..11 {
-                    let pitch = random.range(3500., 5200.);
+                for _ in 0..13 {
+                    let pitch = random.range(3200., 4900.);
                     let sides =
                         ears(random.range(-1., 1.)).map(|side| side * random.range(0.002, 0.011));
-                    let chirps = random.count(17, 30);
+                    let chirps = random.count(30, 53);
+                    // Each sings for a while, and then listens.
+                    let (first, sings) = (random.count(0, 52), random.range(0.3, 0.75));
                     let pulses = random.count(3, 5);
                     for chirp in 0..chirps {
                         rest().await;
                         let early = random.range(-0.4, 0.4);
+                        if ((chirp + first) % chirps) as f32 > sings * chirps as f32 {
+                            continue;
+                        }
                         let begin = (chirp as f32 + 0.5 + early) / chirps as f32 * seconds;
                         for pulse in 0..pulses {
                             let at = ((begin + 0.034 * pulse as f32) * rate) as usize;
@@ -247,8 +263,9 @@ impl Voice {
                 let mut random = Random::new(70 + which as u32);
                 let mut frames = vec![[0.; 2]; (0.7 * rate) as usize];
                 let aside = random.range(-0.8, 0.8);
-                let pitch = 480. * random.range(0., 1.3).exp2();
-                bubble(&mut frames, 0, pitch * 1.9, 0.05, aside, rate);
+                let pitch = 420. * random.range(0., 1.9).exp2();
+                let splash = random.range(1.5, 2.6);
+                bubble(&mut frames, 0, pitch * splash, 0.05, aside, rate);
                 let late = (random.range(0.012, 0.05) * rate) as usize;
                 bubble(&mut frames, late, pitch, 0.16, aside, rate);
                 frames
@@ -293,15 +310,22 @@ impl Voice {
 /// How loud a sound that goes round is at a moment and a time of year.
 pub fn loudness(voice: Voice, phase: f32, epoch: f64) -> f32 {
     match voice {
-        Voice::Creek => 0.8 * (0.25 + 0.75 * flow(phase)) * (1. - 0.88 * snow(phase)),
+        Voice::Creek(which) => {
+            let turn = epoch.rem_euclid(86400.) / [48., 67.5][which] * std::f64::consts::TAU;
+            let drifts = 0.52 + 0.18 * turn.sin() as f32;
+            drifts * (0.25 + 0.75 * flow(phase)) * (1. - 0.88 * snow(phase))
+        }
         Voice::Under => 0.55 * snow(phase),
         Voice::Air => (0.05 + 0.09 * gust(epoch)) * (1. - 0.4 * snow(phase)),
         Voice::Crickets => {
             // They fall silent when the wind comes.
             let sing = round_the_year(phase, [0., 0., 0.9, 1., 0.12, 0., 0., 0.]);
-            0.22 * sing * (1. - gust(epoch)).powi(2)
+            // Now and then they rest of themselves, too.
+            let turn = epoch.rem_euclid(86400.) / 54. * std::f64::consts::TAU;
+            let rests = (0.55 + 0.6 * turn.sin() as f32).clamp(0., 1.);
+            0.27 * sing * rests * (1. - gust(epoch)).powi(2)
         }
-        Voice::Rustle => 0.32 * leaf_fall(phase).sqrt() * (0.12 + 0.88 * gust(epoch)),
+        Voice::Rustle => 0.20 * leaf_fall(phase).sqrt() * (0.12 + 0.88 * gust(epoch)),
         _ => 0.,
     }
 }
@@ -317,7 +341,7 @@ pub fn cues(from: f64, to: f64) -> Vec<(f64, Cue<Voice>)> {
     let calls = slots.filter_map(|slot| {
         let own = |which: u64| chance(slot, 60 + which);
         let at = (slot as f64 + own(0) as f64) * EVERY;
-        let sings = round_the_year(Year::at(at).phase, [0.35, 0.7, 0.10, 0., 0., 0., 0., 0.]);
+        let sings = round_the_year(Year::at(at).phase, [0.45, 0.65, 0., 0., 0., 0., 0., 0.]);
         let cue = Cue {
             voice: Voice::Bird((own(1) * BIRDS as f32) as usize),
             volume: 0.06 + 0.16 * own(2).powi(2),

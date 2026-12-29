@@ -44,9 +44,14 @@ pub struct Sound {
 
 impl Sound {
     pub fn new(rate: u32) -> Self {
+        let epoch = crate::wall_time();
+        let phase = Year::at(epoch).phase;
+        // What is heard most at this time of year is made first.
+        let mut voices: Vec<Voice> = voices().collect();
+        voices.sort_by(|a, b| loudness(*b, phase, epoch).total_cmp(&loudness(*a, phase, epoch)));
         Self {
             rate,
-            floor: Soundscape::new(rate, voices()),
+            floor: Soundscape::new(rate, voices.into_iter()),
             making: None,
             made: Arc::default(),
             playing: vec![],
