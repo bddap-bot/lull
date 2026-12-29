@@ -1,5 +1,4 @@
 pub mod dice;
-pub mod drift;
 pub mod ember;
 pub mod forest;
 pub mod nacre;
@@ -57,10 +56,6 @@ pub const CATALOG: &[Entry] = &[
     Entry {
         preload: false,
         ..Entry::new::<ember::Ember>("Ember", "EMBER · HOLLOW WORLD")
-    },
-    Entry {
-        preload: false,
-        ..Entry::new::<drift::Drift>("Drift", "DRIFT · ABOVE THE FOG")
     },
     Entry {
         preload: false,

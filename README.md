@@ -24,9 +24,7 @@ The fifth is **[Ember · Hollow world](src/pieces/ember/README.md)**: a burning 
 the moon seen from a lake inside a hollowed, spinning asteroid, painted stroke by stroke on
 a canvas that is never wiped, with a synthesized fire heard as far off as it is.
 
-The sixth is **Drift · Above the fog**, a balloon valley over moving fog.
-
-The seventh is **[Vale · Open ring](src/pieces/vale/README.md)**: a lake among wooded hills
+The sixth is **[Vale · Open ring](src/pieces/vale/README.md)**: a lake among wooded hills
 on the inside of a ring world, whose far side climbs out of the haze and overhead, with
 drifting clouds, wind and birdsong.
 
@@ -42,7 +40,7 @@ An iPhone lets no page go full screen. There, add lull to the Home Screen from S
 Share menu and open it from its icon: it runs without the browser's bars.
 
 Press **M** to toggle sound, **F** for fullscreen, **H** to show or hide the controls,
-**1** to select the forest, **2** for Dice, **3** for Ribbons, **4** for Nacre, **5** for Ember, **6** for Drift, **7** for Vale, or **S** for hourly shuffle.
+**1** to select the forest, **2** for Dice, **3** for Ribbons, **4** for Nacre, **5** for Ember, **6** for Vale, or **S** for hourly shuffle.
 Native **Escape** exits.
 
 Shuffle deals the pieces in rounds from the UTC hour: each round shows every piece for one
@@ -68,7 +66,7 @@ on keyboard or pointer activity after a two-second grace period.
 `--mute` suppresses automatic native playback. `--clean` hides the controls.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
 `--measure` reports frame intervals and memory every 30 seconds.
-`--forest`, `--dice`, `--ribbons`, `--nacre`, `--ember`, `--drift` or `--vale` opens that piece; in a browser, `?piece=forest` and so on.
+`--forest`, `--dice`, `--ribbons`, `--nacre`, `--ember` or `--vale` opens that piece; in a browser, `?piece=forest` and so on.
 
 ```sh
 rustup target add wasm32-unknown-unknown

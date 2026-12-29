@@ -69,22 +69,22 @@ mod tests {
     fn schedule_is_utc_hour_bounded_and_total() {
         assert_eq!(hourly_piece(0, 0), None);
         for hour in 0..2000 {
-            let start = hourly_piece(hour * 3600, 7).unwrap();
-            assert!(start < 7);
-            assert_eq!(Some(start), hourly_piece(hour * 3600 + 3599, 7));
+            let start = hourly_piece(hour * 3600, 6).unwrap();
+            assert!(start < 6);
+            assert_eq!(Some(start), hourly_piece(hour * 3600 + 3599, 6));
         }
         for round in 0..300 {
-            let mut all: Vec<_> = (0..7)
-                .map(|h| hourly_piece((round * 7 + h) * 3600, 7).unwrap())
+            let mut all: Vec<_> = (0..6)
+                .map(|h| hourly_piece((round * 6 + h) * 3600, 6).unwrap())
                 .collect();
             all.sort();
-            assert_eq!(all, (0..7).collect::<Vec<_>>());
+            assert_eq!(all, (0..6).collect::<Vec<_>>());
         }
         assert_eq!(
-            (0..8)
-                .map(|h| hourly_piece(h * 3600, 7).unwrap())
+            (0..6)
+                .map(|h| hourly_piece(1_700_006_400 + h * 3600, 6).unwrap())
                 .collect::<Vec<_>>(),
-            vec![6, 3, 1, 5, 4, 0, 2, 5]
+            vec![1, 5, 4, 3, 2, 0]
         );
         assert_eq!(hourly_piece(u64::MAX, 1), Some(0));
     }
