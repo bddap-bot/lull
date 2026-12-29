@@ -86,9 +86,9 @@ async function assertBare(page) {
   await page.evaluate(() => { hold = true; });
   await page.waitForTimeout(200);
   const left = await page.screenshot();
-  await page.evaluate(() => { document.getElementById("controls").style.display = "none"; });
+  await page.evaluate(() => { for (const el of document.querySelectorAll("#controls,#guide,#chooser")) el.style.display = "none"; });
   assert.ok(left.equals(await page.screenshot()), "something is drawn over the piece");
-  await page.evaluate(() => { document.getElementById("controls").style.display = ""; hold = false; });
+  await page.evaluate(() => { for (const el of document.querySelectorAll("#controls,#guide,#chooser")) el.style.display = ""; hold = false; });
 }
 
 async function fingers(page) {
@@ -138,6 +138,7 @@ test("a phone goes full screen and back by touch alone", { timeout: 180000 }, as
     },
   });
   assert.equal(await opacity(page), "0");
+  await page.locator("#guide").waitFor({ state: "hidden" });
   await assertBare(page);
   assert.equal(await heard(page), "waiting");
 
@@ -256,6 +257,7 @@ test("an iPhone is told the way to the Home Screen", { timeout: 240000 }, async 
 
   const tab = await as(false);
   assert.equal(await tab.locator(hint).isVisible(), false);
+  await tab.locator("#guide").waitFor({ state: "hidden" });
   await assertBare(tab);
   await start(tab);
   await tapPiece(tab);
@@ -278,6 +280,7 @@ test("WebKit draws every piece", { timeout: 180000 }, async () => {
       report(index, ...args);
     };
   });
+  await page.locator("#guide").waitFor({ state: "hidden" });
   mkdirSync("webkit-frames", { recursive: true });
   const pieces = (await (await fetch(new URL("pieces", address))).text()).trim().split("\n");
   for (const [i, piece] of pieces.entries()) {
@@ -351,3 +354,66 @@ test("Nacre opens directly, owns its sound, and participates in hourly selection
     assert.equal(await heard(page), "off");
   }
 });
+
+for (const engine of [chromium, webkit]) {
+  test(`${engine.name()} pad browses every piece and returns to shuffle`, { timeout: 300000 }, async () => {
+    const page = await open(engine === chromium ? await inChromium() : await launch(engine, {}), {
+      viewport: { width: 480, height: 270 },
+    }, {
+      script: () => {
+        window.leaves = 0;
+        window.leaveGallery = () => leaves++;
+        window.pad = { mapping: "standard", buttons: Array.from({ length: 16 }, () => ({ pressed: false })), axes: [0, 0] };
+        navigator.getGamepads = () => [pad];
+      },
+    });
+    const tap = (button) => page.evaluate(async (button) => {
+      for (const pressed of [true, true, false]) {
+        pad.buttons[button].pressed = pressed;
+        await new Promise(requestAnimationFrame);
+      }
+    }, button);
+    const selected = (key) => page.waitForFunction(
+      key => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", key);
+    assert.ok(await page.locator("#guide").isVisible());
+    await page.locator("#guide").waitFor({ state: "hidden" });
+    await assertBare(page);
+    await tap(14);
+    await selected("Digit1");
+    const pieces = (await (await fetch(new URL("pieces", address))).text()).trim().split("\n");
+    for (const [i, name] of pieces.entries()) {
+      await tap(0);
+      await page.locator("#chooser").waitFor();
+      if (i) await tap(15);
+      const card = page.locator("#cards [aria-current=true]");
+      assert.equal((await card.textContent()).toLowerCase(), name);
+      assert.equal(await card.locator("img").getAttribute("src"), name + ".jpg");
+      assert.ok(await card.locator("img").evaluate(async image => { await image.decode(); return image.naturalWidth; }));
+      await tap(0);
+      await selected(`Digit${i + 1}`);
+      assert.ok(await page.locator("#chooser").isHidden());
+    }
+    await tap(15);
+    await selected("Digit1");
+    await tap(0);
+    await tap(13);
+    assert.equal(await page.locator("#cards [aria-current=true]").textContent(), "Nacre");
+    await tap(1);
+    assert.ok(await page.locator("#chooser").isHidden());
+    assert.equal(await page.evaluate(() => leaves), 0);
+    await tap(1);
+    assert.equal(await page.evaluate(() => leaves), 1);
+    await tap(3);
+    await selected("KeyS");
+    await assertBare(page);
+    await page.keyboard.press("Enter");
+    const highlighted = page.locator("#cards [aria-current=true]");
+    const before = await highlighted.textContent();
+    await page.keyboard.press("ArrowRight");
+    const next = await highlighted.textContent();
+    assert.notEqual(before, next);
+    await page.keyboard.press("Enter");
+    await selected("Digit" + (1 + pieces.indexOf(next.toLowerCase())));
+    assert.ok(await page.locator("#chooser").isHidden());
+  });
+}

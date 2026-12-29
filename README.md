@@ -43,6 +43,11 @@ Press **M** to toggle sound, **F** for fullscreen, **H** to show or hide the con
 **1** to select the forest, **2** for Dice, **3** for Ribbons, **4** for Nacre, **5** for Ember, **6** for Vale, or **S** for hourly shuffle.
 Native **Escape** exits.
 
+On the web, press **A** or **Enter** to browse pictures and again to choose.
+Move with the D-pad, left stick or arrow keys. Outside the chooser, left and right
+step through the pieces. **Y** restores hourly shuffle. **B** or **Escape** backs
+out of the chooser or leaves full screen.
+
 Shuffle deals the pieces in rounds from the UTC hour: each round shows every piece for one
 hour, in an order of its own. Clients with the same catalog and correct clocks select the
 same piece at each hour boundary. A new catalog may change the sequence.
@@ -70,6 +75,8 @@ on keyboard or pointer activity after a two-second grace period.
 
 ```sh
 rustup target add wasm32-unknown-unknown
+npm ci
+npx playwright-core install --with-deps chromium
 sh scripts/build-web.sh
 python3 -m http.server --directory dist 8000
 ```

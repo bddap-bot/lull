@@ -27,6 +27,14 @@ canvas{width:100%;height:100%;display:block;outline:none}#loading{position:absol
 #controls #fullscreen{color:#fff}
 [data-sound=on] .silent,:not([data-sound=on])>button>svg>.sounding,.full .enter,:root:not(.full) .leave{display:none}
 #home-screen-hint{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);margin:0;padding:8px 14px;border-radius:18px;background:rgba(8,16,26,.72);color:#fff;font-size:14px;white-space:nowrap}
+#guide,#chooser{position:fixed;left:50%;background:rgba(7,15,25,.88);color:#f4f8ff;border:1px solid #c6dfff42;border-radius:1.1em;text-align:center;font-size:clamp(14px,min(2.5vw,3vh),40px)}
+#guide{bottom:7%;transform:translateX(-50%);width:max-content;max-width:90%;padding:.65em 1em;pointer-events:none;transition:opacity .5s,visibility .5s}
+#guide.faded{opacity:0;visibility:hidden}
+#chooser{top:50%;transform:translate(-50%,-50%);padding:1em;width:min(84vw,140vh);max-height:82vh;overflow:auto;z-index:2}
+#cards{display:grid;grid-template-columns:repeat(3,1fr);gap:.8em;margin-bottom:.8em}
+#cards button{border:0;background:#192734;border-radius:.55em;overflow:hidden;padding:0 0 .3em;color:inherit;font:inherit;cursor:pointer}
+#cards img{width:100%;display:block;aspect-ratio:16/9;margin-bottom:.25em}
+#cards [aria-current=true]{outline:.14em solid white;background:#39576c}
 </style>
 </head>
 <body>
@@ -37,7 +45,9 @@ canvas{width:100%;height:100%;display:block;outline:none}#loading{position:absol
 <button data-key="KeyS">Shuffle</button>
 <button data-key="KeyM" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path class="sounding" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="silent" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button>
 <button id="fullscreen" aria-label="Full screen"><svg viewBox="0 0 24 24"><path class="enter" d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/><path class="leave" d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg></button>
-</div></template>
+</div>
+<div id="guide" hidden>← → Pieces　Ⓐ Enter · Browse　Ⓨ Shuffle　Ⓑ Back</div>
+<section id="chooser" hidden aria-label="Choose a piece"><div id="cards"></div>Ⓐ Choose　Ⓨ Shuffle　Ⓑ Back</section></template>
 <noscript>This landscape needs JavaScript and WebGL.</noscript>
 <script>
 // The first one made is the one that plays the pieces.

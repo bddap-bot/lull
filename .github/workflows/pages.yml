@@ -25,9 +25,10 @@ jobs:
       - run: cargo test --locked
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo build --locked --release
-      - run: sh scripts/build-web.sh
+      - run: npm ci
+      - run: CHROMIUM=$(which google-chrome) sh scripts/build-web.sh
       # Only a failed test holds a build back, not a browser that would not install.
-      - run: npm ci && npx playwright-core install --with-deps chromium webkit
+      - run: npx playwright-core install --with-deps chromium webkit
         id: browsers
         continue-on-error: true
       - run: npm test
