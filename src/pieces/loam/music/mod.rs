@@ -56,15 +56,24 @@ impl Take {
     /// Plays it, near enough to a quiet microphone that a hard note leans on it.
     pub async fn frames(&self, rate: f32) -> Vec<[f32; 2]> {
         const CEILING: f32 = 0.55;
+        /// What a line comes to on the whole. One that strays from it is brought halfway back.
+        const USUAL: f32 = 0.032;
         let mut frames = guitar::play(&self.setup, &self.acts, self.lasting, rate).await;
         let count = frames.len();
         let end = 2.5 * rate;
+        let mut power = 0.;
+        for some in frames.chunks(8192) {
+            power += some.iter().flatten().map(|x| x * x).sum::<f32>() / 2.;
+            rest().await;
+        }
+        let comes_to = self.near * (power / count as f32).sqrt();
+        let near = self.near * (USUAL / comes_to.max(1e-6)).sqrt().clamp(0.5, 2.);
         for (i, frame) in frames.iter_mut().enumerate() {
             if i % 8192 == 0 {
                 rest().await;
             }
             let left = ((count - 1 - i) as f32 / end).min(1.).powi(2);
-            *frame = frame.map(|x| left * rounded(self.near * x, CEILING));
+            *frame = frame.map(|x| left * rounded(near * x, CEILING));
         }
         frames
     }
@@ -209,6 +218,22 @@ mod tests {
             let power = frames.iter().flatten().map(|x| x * x).sum::<f32>();
             let level = 10. * (power / (2 * frames.len()) as f32).log10();
             assert!((-37. ..-20.).contains(&level), "season {season}: {level}");
+        }
+    }
+
+    #[test]
+    fn no_finger_rests_on_a_string_that_was_only_just_struck() {
+        for take in (NOW..NOW + 12).flat_map(takes) {
+            let of = |wanted: fn(&Deed) -> bool| {
+                let acts = take.acts.iter().filter(move |act| wanted(&act.deed));
+                acts.map(|act| (act.string, act.at)).collect::<Vec<_>>()
+            };
+            let struck = of(|deed| matches!(deed, Deed::Pluck(_)));
+            for (string, at) in of(|deed| matches!(deed, Deed::Lift { .. })) {
+                let fresh =
+                    |hit: &&(usize, f32)| hit.0 == string && (0. ..0.2).contains(&(at - hit.1));
+                assert_eq!(struck.iter().find(fresh), None, "{} at {at}", take.begins);
+            }
         }
     }
 

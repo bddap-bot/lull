@@ -34,7 +34,9 @@ the right, `away` from 0 at the viewer's feet to 1 at the far end of the floor.
 
 ## Sound
 
-A guitar, alone, with the creek, the air in the crowns, drips and leaves far beneath it. All of it is
+A guitar, alone, with the forest floor far beneath it (`floor.rs`): the creek, the air in the crowns
+and what drips and falls. A bird calls some way off in spring, crickets sing in summer, dry leaves stir
+in the gusts of fall, and in winter there is little but water under the ice. All of it is
 worked out from the year clock in `music/` (`lull::loam_music`) and made while the piece runs.
 `sound.rs` plays it: it is called once a frame with the epoch, whether or not anything is heard yet.
 
@@ -45,12 +47,12 @@ pitches of the box, a string gives part of its swing to the box and the other st
 modes of the box answer the pull on the bridge, each its own way in each ear, and a small wooden
 room (`room.rs`) answers them.
 
-**The hands** (`player.rs`) are heard as much as the strings. A finger rests on a string before it
-lets go of it, so the last note stops a moment before the next, and the thumb stops the bass string it
-leaves as often as not. The pluck has a place, a hardness,
-and more or less nail. The left hand hammers on, pulls off, slides, shakes, and squeaks along the
-wound strings when it changes grip. The pace wanders, leans into the middle of a line and holds back
-at its end; a far grip comes late; about one line in three has a note that goes wrong.
+**The hands** (`player.rs`) are heard as much as the strings. The thumb keeps time under the tune
+through some lines, more of them in spring and leaf fall, and walks up to the next chord. It stops the
+bass string it leaves as often as not. Each pluck has its own place, hardness and share of nail. The
+left hand hammers on, pulls off, slides, shakes, and squeaks along the wound strings when it changes
+grip. The pace wanders, leans into the middle of a line and holds back at its end; a far grip comes
+late; about one line in six has a note that goes wrong.
 
 **The tune** (`tunes.rs`) stays for one stop of the year. Its tuning, capo, meter, chords and turns of
 melody come from the season and the stop's own number, so no two stops are alike. It goes by in
@@ -58,9 +60,9 @@ lines of four bars, never the same twice, and the last chord of the last line ri
 
 | | tuning | how it is played |
 |---|---|---|
-| thaw, spring | DADGAD | gentle and open, a few harmonics, quicker as it warms |
+| thaw, spring | DADGAD | open, rising, quickest in spring, the thumb keeping time |
 | summer | open G | slow, much of it with a glass on the strings |
-| leaf fall | standard | the fullest: a bass that walks down under the melody |
+| leaf fall | standard | slower, a bass that walks down under a tune that sinks |
 | late fall | open D minor | the pace falls away |
 | winter | a fourth low | few notes, harmonics, the melody often on the thick strings, a longer room |
 

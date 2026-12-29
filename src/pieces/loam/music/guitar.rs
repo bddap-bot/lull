@@ -87,20 +87,20 @@ const fn make(lasting: [f32; 2], stiff: f32, windings: f32) -> Make {
     }
 }
 const MAKES: [Make; 6] = [
-    make([7.5, 3.4], 1.1e-4, 0.50e-3),
-    make([7.5, 3.2], 8.0e-5, 0.42e-3),
-    make([7.0, 2.9], 5.5e-5, 0.34e-3),
-    make([6.5, 2.6], 4.5e-5, 0.26e-3),
-    make([5.8, 2.2], 6.0e-5, 0.),
-    make([5.0, 1.9], 2.0e-5, 0.),
+    make([7.5, 4.4], 1.1e-4, 0.50e-3),
+    make([7.5, 4.2], 8.0e-5, 0.42e-3),
+    make([7.0, 4.0], 5.5e-5, 0.34e-3),
+    make([6.0, 3.6], 4.5e-5, 0.26e-3),
+    make([4.4, 2.6], 6.0e-5, 0.),
+    make([3.6, 2.1], 2.0e-5, 0.),
 ];
 const SCALE: f32 = 0.645;
 const BLOCK: usize = 32;
 /// Below the lowest pitch a string is tuned to.
 const LOWEST: f32 = 40.;
 const PASSES: usize = 3;
-/// How much faster a string swings in its second plane.
-const ASKEW: f32 = 1.00022;
+/// How much of its pitch a string may be off in its second plane, which makes its partials swell.
+const ASKEW: f32 = 1.0e-3;
 
 /// One plane in which a string swings, as a wave that goes round.
 struct Wave {
@@ -116,6 +116,13 @@ struct Wave {
     dull: f32,
     bend: f32,
     held: [f32; PASSES],
+    /// How far round, and how much, a little of the wave turns back early. Some partials then
+    /// tire sooner than their neighbours.
+    eddy: (f32, f32),
+    /// How far it swings before it meets a fret.
+    clear: f32,
+    /// The slow part of its swing, which a finger on it takes least of.
+    slow: f32,
 }
 
 /// Pitch over which a string's losses level off.
@@ -148,6 +155,9 @@ impl Wave {
             dull: 0.,
             bend: 0.,
             held: [0.; PASSES],
+            eddy: (0.3, 0.),
+            clear: f32::MAX,
+            slow: 0.,
         }
     }
 
@@ -170,6 +180,10 @@ impl Wave {
         }
         self.lost = least;
         self.gain = after(lasting[0]) / dulling(least, self.open, low).0;
+        // What turns back is taken from the rest, so that no partial grows.
+        let tires = 1. - after(lasting[0]);
+        self.eddy.1 = 0.45 * tires;
+        self.gain -= self.eddy.1;
 
         // Upper partials of a stiff string run ahead.
         let partial = (2500. / pitch).clamp(4., 24.).floor();
@@ -213,7 +227,8 @@ impl Wave {
         let (p, m, n) = (d + 1., d - 1., d - 2.);
         let x = -d * m * n / 6. * a + p * m * n / 2. * b - p * d * n / 2. * c + p * d * m / 6. * e;
         self.dull += self.open * (x - self.dull);
-        let mut x = self.gain * (x - self.lost * (x - self.dull));
+        let early = read((delay * self.eddy.0) as usize + 1);
+        let mut x = self.gain * (x - self.lost * (x - self.dull)) + self.eddy.1 * early;
         for held in &mut self.held {
             let y = self.bend * x + *held;
             *held = x - self.bend * y;
@@ -223,6 +238,11 @@ impl Wave {
     }
     #[inline(always)]
     fn send(&mut self, x: f32) {
+        let x = if x > self.clear {
+            self.clear + 0.25 * (x - self.clear)
+        } else {
+            x
+        };
         self.at = (self.at + 1) & (self.line.len() - 1);
         self.line[self.at] = x;
     }
@@ -255,6 +275,9 @@ struct Strand {
     gripping: f32,
     gripped_by: f32,
     sharp: f32,
+    /// How far off the finger that stops it bends it, as a share.
+    pressed: f32,
+    askew: f32,
     drives: Vec<Drive>,
     waiting: Vec<(usize, Pluck)>,
 }
@@ -268,11 +291,11 @@ struct Body {
     edge: [f32; 2],
 }
 /// What the lowest modes take from a wave that meets the bridge at their own pitch.
-const YIELDS: [f32; 8] = [0.012, 0.024, 0.020, 0.010, 0.012, 0.014, 0.010, 0.010];
+const YIELDS: [f32; 8] = [0.009, 0.019, 0.016, 0.009, 0.011, 0.012, 0.009, 0.009];
 /// How loud the box is struck, and how loud the finger is, beside the string.
-const THUMP: f32 = 0.9;
-const CLICK: f32 = 0.5;
-const TOUCH: f32 = 0.35;
+const THUMP: f32 = 0.6;
+const CLICK: f32 = 0.07;
+const TOUCH: f32 = 0.2;
 
 impl Body {
     fn new(rate: f32) -> Self {
@@ -393,6 +416,8 @@ pub async fn play(setup: &Setup, acts: &[Act], lasting: f32, rate: f32) -> Vec<[
             gripping: 0.,
             gripped_by: 0.,
             sharp: 0.,
+            pressed: 0.,
+            askew: 0.,
             drives: vec![],
             waiting: vec![],
         })
@@ -405,6 +430,8 @@ pub async fn play(setup: &Setup, acts: &[Act], lasting: f32, rate: f32) -> Vec<[
     let count = (lasting * rate) as usize;
     let mut heard = Vec::with_capacity(count);
     let mut giving = 0.;
+    let under = 1. - (-TAU * 260. / rate).exp();
+    let settles = 1. - (-(BLOCK as f32) / (0.008 * rate)).exp();
 
     for (string, strand) in strands.iter_mut().enumerate() {
         settle(strand, string, setup, rate);
@@ -450,7 +477,13 @@ pub async fn play(setup: &Setup, acts: &[Act], lasting: f32, rate: f32) -> Vec<[
                 drive.from + drive.shape.len() > now + BLOCK
             });
             let spread = |from: f32, to: f32| (to - from) / BLOCK as f32;
-            strand.gripped_by = spread(strand.grip, strand.gripping);
+            // Skin is soft and settles on a string, but leaves it at once.
+            let aim = if strand.gripping > strand.grip {
+                strand.grip + settles * (strand.gripping - strand.grip)
+            } else {
+                strand.gripping
+            };
+            strand.gripped_by = spread(strand.grip, aim);
             for wave in &mut strand.waves {
                 wave.step = spread(wave.delay, wave.towards);
             }
@@ -459,14 +492,16 @@ pub async fn play(setup: &Setup, acts: &[Act], lasting: f32, rate: f32) -> Vec<[
             let mut pull = 0.;
             for (strand, driven) in strands.iter_mut().zip(&driven) {
                 strand.grip += strand.gripped_by;
-                let kept = 1. - strand.grip;
                 for (plane, wave) in strand.waves.iter_mut().enumerate() {
                     wave.delay += wave.step;
-                    let x = kept * wave.back(wave.delay) + driven[plane][i];
+                    let mut x = wave.back(wave.delay);
+                    wave.slow += under * (x - wave.slow);
+                    x -= strand.grip * (x - 0.62 * wave.slow);
+                    x += driven[plane][i];
                     // Up and down, the string works a bridge that gives way to all six.
-                    let given = if plane == 0 { giving } else { 0. };
-                    wave.send(x - given);
-                    pull += [1., 0.45][plane] * x;
+                    let share = [1., 0.65][plane];
+                    wave.send(x - share * giving);
+                    pull += share * x;
                 }
             }
             let near;
@@ -475,7 +510,6 @@ pub async fn play(setup: &Setup, acts: &[Act], lasting: f32, rate: f32) -> Vec<[
             heard.push([0, 1].map(|ear| near[ear] + setup.room.1 * far[ear]));
         }
         for strand in &mut strands {
-            strand.grip = strand.gripping;
             for wave in &mut strand.waves {
                 wave.delay = wave.towards;
             }
@@ -489,6 +523,21 @@ fn pitch(strand: &Strand, fret: f32) -> f32 {
     strand.open * (fret / 12.).exp2()
 }
 
+/// A finger stops a string at a fret, never quite as it did before.
+fn press(strand: &mut Strand, fret: f32, random: &mut Random) {
+    if fret != strand.fret {
+        strand.pressed = if fret > 0. {
+            random.range(-0.0006, 0.0032)
+        } else {
+            0.
+        };
+        for wave in &mut strand.waves {
+            wave.eddy.0 = random.range(0.13, 0.43);
+        }
+    }
+    strand.fret = fret;
+}
+
 /// Tunes a string to where it is stopped, with the losses it has there.
 fn settle(strand: &mut Strand, string: usize, setup: &Setup, rate: f32) {
     let make = &MAKES[string];
@@ -500,13 +549,13 @@ fn settle(strand: &mut Strand, string: usize, setup: &Setup, rate: f32) {
     let fresh = 0.55 + 0.9 * setup.bright;
     for (plane, wave) in strand.waves.iter_mut().enumerate() {
         // Up and down it works the bridge and tires. Along the top it rings on.
-        let tires = [0.62, 1.15][plane];
+        let tires = [0.82, 1.15][plane];
         let lasting = [
             make.lasting[0] * stopped * tires,
             make.lasting[1] * stopped.sqrt() * fresh * (0.8 + 0.2 * tires),
         ];
         wave.string(tone, lasting, stiff, rate);
-        wave.towards = wave.delay_for(tone * [1., ASKEW][plane], rate);
+        wave.towards = wave.delay_for(tone * [1., 1. + strand.askew][plane], rate);
     }
 }
 
@@ -523,12 +572,12 @@ fn act(
         Deed::Stop { fret } => {
             strand.travel = None;
             strand.shake.0 = 0.;
-            strand.fret = fret;
+            press(strand, fret, random);
             settle(strand, string, setup, rate);
         }
         Deed::Pluck(pluck) => {
             // The finger lies on the string for a moment first, which quiets it.
-            let ahead = (random.range(0.018, 0.045) * rate) as usize;
+            let ahead = ((0.008 + 0.06 * random.share().powi(3)) * rate) as usize;
             strand.waiting.push((now + ahead, pluck));
             let count = (random.range(0.008, 0.016) * rate) as usize;
             let mut grit = random.fork();
@@ -547,7 +596,7 @@ fn act(
                     x * (PI * i as f32 / count as f32).sin()
                 })
                 .collect();
-            let loud = 0.030 * pluck.hard * random.range(0.4, 1.4);
+            let loud = 0.024 * pluck.hard * random.share().powi(5);
             strand.drives.push(Drive {
                 from: now + ahead - count,
                 shape: scrape,
@@ -557,7 +606,7 @@ fn act(
         Deed::Hammer { fret, hard } => {
             strand.gripping = 0.;
             strand.travel = None;
-            strand.fret = fret;
+            press(strand, fret, random);
             settle(strand, string, setup, rate);
             let width = rate * random.range(0.0011, 0.0018);
             let shape = blow(rate / pitch(strand, fret), width);
@@ -571,9 +620,9 @@ fn act(
             strand.gripping = 0.;
             let share = ((fret - strand.fret) / 12.).exp2();
             strand.travel = None;
-            strand.fret = fret;
+            press(strand, fret, random);
             settle(strand, string, setup, rate);
-            let shape = tug(rate / pitch(strand, fret), share, 2100. / rate, 1);
+            let shape = tug(rate / pitch(strand, fret), 1. - share, 2100. / rate, 1);
             strand.drives.push(Drive {
                 from: now,
                 shape,
@@ -607,15 +656,19 @@ fn act(
             strand.shake = (cents, pace, now + (after * rate) as usize);
         }
         Deed::Lift { over, loud } => {
-            // Skin on a string that still swings: a dull touch, with a little buzz in it.
+            // Skin on a string that still swings: a dull touch with no edge to it.
             let mut grit = random.fork();
-            let count = (random.range(0.012, 0.03) * rate) as usize;
-            let mut dull = 0.;
+            let count = (random.range(0.03, 0.06) * rate) as usize;
+            let soft = 1. - (-TAU * random.range(180., 420.) / rate).exp();
+            let mut dull = [0.; 3];
             let shape = (0..count)
                 .map(|i| {
-                    let along = i as f32 / count as f32;
-                    dull += 0.12 * (grit.noise() - dull);
-                    dull * (PI * along.sqrt()).sin()
+                    let mut x = grit.noise() * (soft / 0.05).recip().sqrt();
+                    for dull in &mut dull {
+                        *dull += soft * (x - *dull);
+                        x = *dull;
+                    }
+                    x * (PI * i as f32 / count as f32).sin().powi(2)
                 })
                 .collect();
             strand.drives.push(Drive {
@@ -652,7 +705,7 @@ fn follow(
     random: &mut Random,
 ) {
     for (_, pluck) in &strand.waiting {
-        strand.gripping = strand.gripping.max(0.05 + 0.10 * pluck.flesh);
+        strand.gripping = strand.gripping.max(0.03 + 0.07 * pluck.flesh);
     }
     while let Some(i) = strand
         .waiting
@@ -661,15 +714,19 @@ fn follow(
     {
         let (when, pluck) = strand.waiting.swap_remove(i);
         strand.gripping = 0.35 * pluck.choked * pluck.choked;
+        strand.askew = random.range(-ASKEW, ASKEW);
         strand.sharp = 0.0035 * pluck.hard * pluck.hard;
         let sounding = pitch(strand, strand.fret);
         // From the bridge as a share of what of the string is free to swing.
         let place = (pluck.place * ((strand.fret + setup.capo) / 12.).exp2()).min(0.5);
-        let open = (1100. + 4200. * (1. - pluck.flesh).powi(2) + 3200. * pluck.hard * pluck.hard)
+        let open = (1700. + 5200. * (1. - pluck.flesh).powi(2) + 3200. * pluck.hard * pluck.hard)
             * random.range(0.85, 1.2)
             * (0.75 + 0.5 * setup.bright);
         let mut shape = tug(rate / sounding, place, open / rate, pluck.node);
-        let loud = pluck.hard * (0.45 + 0.55 * pluck.hard);
+        let loud = 0.62 * pluck.hard.powf(0.85);
+        // Now and then it is pressed too lightly, and buzzes on the fret.
+        let firm = random.share().powf(0.2);
+        strand.waves[0].clear = loud * (0.05 + 1.5 * firm);
         for x in &mut shape {
             *x *= loud;
         }
@@ -711,7 +768,7 @@ fn follow(
         }
     }
     strand.sharp *= (-(BLOCK as f32) / (0.11 * rate)).exp();
-    let mut off = strand.sharp;
+    let mut off = strand.sharp + strand.pressed;
     let (cents, pace, from) = strand.shake;
     if cents > 0. && now > from {
         let t = (now - from) as f32 / rate;
@@ -720,7 +777,7 @@ fn follow(
     }
     let tone = pitch(strand, fret) * (1. + off);
     for (plane, wave) in strand.waves.iter_mut().enumerate() {
-        wave.towards = wave.delay_for(tone * [1., ASKEW][plane], rate);
+        wave.towards = wave.delay_for(tone * [1., 1. + strand.askew][plane], rate);
     }
 }
 

@@ -4,9 +4,9 @@ use crate::audio::{
     load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams,
 };
 use crate::slowly::slowly;
-use lull::loam_music::floor::{cue, loudness, voices, Voice};
+use lull::loam_music::floor::{cues, loudness, voices, Voice};
 use lull::loam_music::{next, Take};
-use lull::loam_state::{events, Year};
+use lull::loam_state::Year;
 use macroquad::experimental::coroutines::{start_coroutine, stop_coroutine, Coroutine};
 use std::sync::{Arc, Mutex};
 
@@ -78,8 +78,8 @@ impl Sound {
             self.unmake();
         }
         let phase = Year::at(epoch).phase;
-        let cues = events(self.seen.clamp(epoch - 0.25, epoch), epoch);
-        let cues = cues.iter().filter_map(cue).collect();
+        let cues = cues(self.seen.clamp(epoch - 0.25, epoch), epoch);
+        let cues = cues.into_iter().map(|(_, cue)| cue).collect();
         self.floor
             .play(dt, |voice| loudness(voice, phase, epoch), cues);
         self.seen = epoch;
