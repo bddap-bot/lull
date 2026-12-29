@@ -68,13 +68,15 @@ void main() {
   wrap=0.45;
  }
  float lit=max(0.0,(dot(n,fire)+wrap)/(1.0+wrap));
- vec3 light=EMBER*Blaze*lit*52000.0/(d2+7000.0);
+ // Only the burning island itself flickers; farther off the light holds, and so does the paint.
+ float blaze=mix(1.0,Blaze,exp(-d2/9000.0));
+ vec3 light=EMBER*blaze*lit*52000.0/(d2+7000.0);
  light+=MOON*0.42*beam*max(0.0,(dot(n,moonward)+wrap)/(1.0+wrap));
  light+=vec3(0.020,0.036,0.046)*(0.65+0.35*dot(n,local));
- light+=EMBER*Blaze*0.010*(0.7+0.3*dot(n,local));
+ light+=EMBER*0.010*(0.7+0.3*dot(n,local));
  vec3 color=albedo*light+MOON*glow+hamlet;
  // Rim light, which picks standing things out of the dark.
- if(Wood>1.5) color+=EMBER*Blaze*pow(max(0.0,1.0-abs(dot(n,toEye/far))),2.0)*lit*500.0/(d2+4000.0);
+ if(Wood>1.5) color+=EMBER*blaze*pow(max(0.0,1.0-abs(dot(n,toEye/far))),2.0)*lit*500.0/(d2+4000.0);
  // Hamlets: a few lit windows gathered along the far shores and slopes.
  if(Wood<1.5 && Wood>-0.5 && far>900.0) {
   vec2 cell=floor(q/22.0),in_=fract(q/22.0)-0.5;

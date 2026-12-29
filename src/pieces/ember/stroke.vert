@@ -1,11 +1,12 @@
 precision highp float;
 attribute vec2 position;
 attribute vec4 place;
-attribute vec2 brush;
+attribute float brush;
 uniform sampler2D Motif;
 uniform sampler2D Guide;
 uniform sampler2D Before;
 uniform sampler2D Soft;
+uniform sampler2D Noted;
 uniform vec2 Shape;
 uniform float Fresh;
 varying vec2 Along;
@@ -13,15 +14,22 @@ varying vec3 Paint;
 varying float Hair;
 varying float Load;
 varying float Wide;
+varying vec2 At;
+varying float Heed;
 void main() {
- // brush: length in picture heights, then how many of these a second are wanted regardless.
+ // brush: length in picture heights.
  vec4 want=texture2DLod(Motif,place.xy,0.0);
- want.rgb=mix(want.rgb,texture2DLod(Soft,place.xy,0.0).rgb,smoothstep(0.018,0.05,brush.x));
+ // Noted: how this place looked when last painted, and how much heed it still gets.
+ vec4 noted=texture2DLod(Noted,place.xy,0.0);
+ float moved=smoothstep(0.05,0.16,distance(want.rgb,noted.rgb));
+ // Heed runs out stroke by stroke, or a place that no brush gets right would never rest.
+ Heed=moved>0.0||Fresh>0.0?1.0:max(noted.a-0.125,0.0);
+ want.rgb=mix(want.rgb,texture2DLod(Soft,place.xy,0.0).rgb,smoothstep(0.018,0.05,brush));
  vec4 guide=texture2DLod(Guide,place.xy,0.0);
  vec3 before=texture2DLod(Before,place.xy,0.0).rgb;
  vec3 off=want.rgb-before;
  float wrong=sqrt(dot(off,off))*2.2;
- float long_=brush.x;
+ float long_=brush;
  float broad=smoothstep(0.012,0.07,long_);
  // Broad brushes keep out of busy places and small ones out of empty ones.
  float busy=max(guide.b,guide.a);
@@ -46,8 +54,9 @@ void main() {
   over=max(over,dot(there,there));
  }
  fits*=1.0-smoothstep(mix(0.002,0.0006,broad),mix(0.012,0.005,broad),over)*smoothstep(0.004,0.016,long_);
- float keep=(wrong*wrong*9.0*(1.0-step(0.06,brush.x))+brush.y+Fresh)*fits;
+ float keep=(wrong*wrong*9.0*max(moved,noted.a)*(1.0-step(0.06,brush))+Fresh)*fits;
  if(fract(place.w*7.13+place.z)>keep) gl_Position=vec4(3,3,0,1);
+ At=gl_Position.xy*0.5+0.5;
  Wide=size*slim*8.5;
  Along=position*0.5+0.5;
  Hair=place.z;

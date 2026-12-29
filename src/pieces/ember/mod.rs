@@ -11,16 +11,17 @@ mod sound;
 
 /// Seconds the smoke has had to climb before anyone looks.
 const LIT_FOR: f64 = 420.;
-/// Strokes a second at each size, their length in picture heights, and how often a place is
-/// gone over though nothing there has changed.
-const BRUSHES: [(f32, f32, f32); 6] = [
-    (1200., 0.074, 0.004),
-    (5200., 0.050, 0.012),
-    (26000., 0.024, 0.010),
-    (60000., 0.0125, 0.008),
-    (110000., 0.0068, 0.006),
-    (110000., 0.0042, 0.004),
+/// Strokes offered a second at each size, and their length in picture heights.
+const BRUSHES: [(f32, f32); 6] = [
+    (1200., 0.074),
+    (5200., 0.050),
+    (26000., 0.024),
+    (60000., 0.0125),
+    (110000., 0.0068),
+    (110000., 0.0042),
 ];
+/// What a stroke is told: its place, two chances, and its length.
+const STROKE: usize = 5;
 /// Seconds in which the bare canvas is first covered.
 const LAYING_IN: f64 = 2.2;
 const MOST: usize = 16000;
@@ -47,6 +48,9 @@ struct Easel {
     soft: Canvas,
     before: Canvas,
     painting: Canvas,
+    /// The motif as it was where each place was last painted, and that a frame ago.
+    notes: Canvas,
+    noted: Canvas,
     begun: f64,
 }
 impl Easel {
@@ -65,6 +69,9 @@ impl Easel {
             guide: canvas(half * 2, FilterMode::Linear),
             soft: canvas(half * 4, FilterMode::Linear),
             before: canvas(half * 2, FilterMode::Linear),
+            // Texel for texel the motif's, so that what is still differs by nothing.
+            notes: canvas(half, FilterMode::Linear),
+            noted: canvas(half, FilterMode::Linear),
             painting: Canvas::new((w, h), FilterMode::Linear, false),
             begun,
         }
@@ -95,6 +102,7 @@ pub struct Ember {
     guide: Program,
     soft: Program,
     stroke: Program,
+    note: Program,
     copy: Program,
     finish: Program,
     easel: Option<Easel>,
@@ -291,6 +299,24 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
                 params: Default::default(),
             })
         };
+        let strokes = |fragment: &str, more: &[&str]| {
+            Program::new(Shader {
+                vertex: &alone(include_str!("stroke.vert")),
+                fragment: &alone(fragment),
+                attributes: &[
+                    VertexAttribute::new("position", VertexFormat::Float2),
+                    VertexAttribute::with_buffer("place", VertexFormat::Float4, 1),
+                    VertexAttribute::with_buffer("brush", VertexFormat::Float1, 1),
+                ],
+                instanced: true,
+                uniforms: &[
+                    ("Shape", UniformType::Float2),
+                    ("Fresh", UniformType::Float1),
+                ],
+                textures: &[&["Motif", "Guide", "Before", "Soft", "Noted"], more].concat(),
+                params: Default::default(),
+            })
+        };
         let ground = with(include_str!("ground.frag"));
         let texture = |size, texels: &[u8], filter, wrap| gpu::texture(size, texels, filter, wrap);
         let steps = STEPS as u32;
@@ -355,7 +381,7 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
             land: land(),
             pines: pines(),
             square: Mesh::square(),
-            strokes: Mesh::square().with_instances(MOST * 6),
+            strokes: Mesh::square().with_instances(MOST * STROKE),
             grounds: Program::new(Shader {
                 vertex: &with(include_str!("ground.vert")),
                 fragment: &ground,
@@ -409,22 +435,8 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
                 &[("Texel", UniformType::Float2)],
                 &["Motif"],
             ),
-            stroke: Program::new(Shader {
-                vertex: &alone(include_str!("stroke.vert")),
-                fragment: &alone(include_str!("stroke.frag")),
-                attributes: &[
-                    VertexAttribute::new("position", VertexFormat::Float2),
-                    VertexAttribute::with_buffer("place", VertexFormat::Float4, 1),
-                    VertexAttribute::with_buffer("brush", VertexFormat::Float2, 1),
-                ],
-                instanced: true,
-                uniforms: &[
-                    ("Shape", UniformType::Float2),
-                    ("Fresh", UniformType::Float1),
-                ],
-                textures: &["Motif", "Guide", "Before", "Soft", "Bristles", "Weave"],
-                params: Default::default(),
-            }),
+            stroke: strokes(include_str!("stroke.frag"), &["Bristles", "Weave"]),
+            note: strokes(include_str!("note.frag"), &[]),
             copy: over(&alone(include_str!("copy.frag")), &[], &["From"]),
             finish: over(
                 &alone(include_str!("finish.frag")),
@@ -474,17 +486,9 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
 
     fn view(&self, aspect: f32) -> [f32; VIEW_FLOATS] {
         let t = self.seconds;
-        let sway =
-            |period: f64, phase: f64| (t * std::f64::consts::TAU / period + phase).sin() as f32;
-        // Afloat: the eye rides the swell and the bow yaws a little.
-        let eye = vec3(
-            0.9 * sway(61., 0.),
-            5.6 + 0.10 * sway(7.3, 1.) + 0.06 * sway(11.7, 0.),
-            0.,
-        );
-        let yaw = -0.155 + 0.006 * sway(83., 0.6);
-        let pitch = 0.150_f32 + 0.0016 * sway(9.1, 2.);
-        let roll = 0.030 + 0.0035 * sway(8.3, 0.4) + 0.003 * sway(13.9, 0.);
+        // The eye holds still, or every edge would move and be painted over.
+        let eye = vec3(0., 5.6, 0.);
+        let (yaw, pitch, roll) = (-0.155_f32, 0.150_f32, 0.030_f32);
         let ahead = vec3(
             yaw.sin() * pitch.cos(),
             pitch.sin(),
@@ -585,34 +589,42 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
             .draw(&self.square, &[easel.painting.texture], &[], 1);
         gpu::end();
 
+        easel.noted.begin(None);
+        self.copy.draw(&self.square, &[easel.notes.texture], &[], 1);
+        gpu::end();
+
         let age = self.seconds - easel.begun;
         let fresh = age < LAYING_IN;
         let mut places = vec![];
-        for (owed, (rate, long, again)) in self.owed.iter_mut().zip(BRUSHES) {
+        for (owed, (rate, long)) in self.owed.iter_mut().zip(BRUSHES) {
             // Broad brushes begin, and finer ones follow.
             let haste = if fresh { 3. } else { 1. };
             *owed += dt * rate as f64 * haste;
-            let count = (*owed as usize).min(MOST - places.len() / 6);
+            let count = (*owed as usize).min(MOST - places.len() / STROKE);
             *owed = (*owed - count as f64).min(1.);
             for _ in 0..count {
                 places.extend(self.strewn.next_place());
-                places.extend([long, again]);
+                places.push(long);
             }
         }
-        let count = places.len() / 6;
+        let count = places.len() / STROKE;
         if count > 0 {
             self.strokes.place(&places);
-            easel.painting.begin(None);
             let seen = [
-                easel.motif.texture,
-                easel.guide.texture,
-                easel.before.texture,
-                easel.soft.texture,
-                self.bristles,
-                self.weave,
-            ];
+                &easel.motif,
+                &easel.guide,
+                &easel.before,
+                &easel.soft,
+                &easel.noted,
+            ]
+            .map(|canvas| canvas.texture);
             let shape = [1. / aspect, 1., if fresh { 0.6 } else { 0. }];
-            self.stroke.draw(&self.strokes, &seen, &shape, count);
+            easel.painting.begin(None);
+            let brush = [&seen[..], &[self.bristles, self.weave]].concat();
+            self.stroke.draw(&self.strokes, &brush, &shape, count);
+            gpu::end();
+            easel.notes.begin(None);
+            self.note.draw(&self.strokes, &seen, &shape, count);
             gpu::end();
         }
 

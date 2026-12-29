@@ -107,7 +107,7 @@ void main() {
  color+=MOON*0.030*exp(-offWindow*7.0)*smoothstep(400.0,2600.0,dist);
  vec3 toFire=FIRE-Eye;
  float offFire=acos(clamp(dot(rd,normalize(toFire)),-1.0,1.0));
- color+=EMBER*Blaze*(0.10*exp(-offFire*13.0)+0.030*exp(-offFire*3.6))*smoothstep(150.0,700.0,dist);
+ color+=EMBER*(Blaze*0.10*exp(-offFire*13.0)+0.030*exp(-offFire*3.6))*smoothstep(150.0,700.0,dist);
  // The fire.
  float tf=(FIRE.z-Eye.z)/rd.z,cover=0.0;
  vec3 burning=vec3(0);

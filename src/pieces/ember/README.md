@@ -16,8 +16,11 @@ from it on a canvas that is never wiped:
 
 - **Strokes where the picture is wrong.** Up to six sizes of brush are offered places
   strewn evenly over the canvas. A stroke is laid where the canvas differs from the
-  motif, and only if nothing else lies under its length. What does not change is seldom
-  touched again; fire and water are worked over all the time.
+  motif, and only if nothing else lies under its length.
+- **A painter's memory.** Beside the canvas is kept how the motif looked where each place was
+  last painted, so a stroke's own tint and bristles are never taken for a change. Once a place
+  is right the paint on it stays, and only what has moved since gets strokes: fire, smoke,
+  sparks and the water's lights. The eye holds still and the hills keep a steady light for this.
 - **Lost and found edges.** Strokes run along strong edges, and otherwise with whatever
   they depict: round the walls, across the water, with the drift of the smoke.
 - **A mixed palette.** Every color wanted but that of the flying embers is replaced by the nearest that lead white,
@@ -43,11 +46,11 @@ from it on a canvas that is never wiped:
 - The lake's surface keeps one distance from the axis, so it climbs both shores.
 
 Artistic license: the smoke is a sheet that leans down the world, its speed is held under
-30 m/s, the flames are painted shapes and not solved, the fire never burns out, and the pines are tall.
+30 m/s, the flames are painted shapes and not solved, their flicker lights the island, the smoke and the water but not the hills, the fire never burns out, and the pines are tall.
 
 ## Sound
 
-All of it is synthesized from the same state as the picture. The fire's roar follows how
-hard it burns. A crack throws up sparks, is heard 1.6 s later, since the island is 556 m
+All of it is synthesized. The fire's roar lies low under the rest and swells every twenty
+seconds or so, never to a beat; its twigs tick as hard as the picture burns. A crack throws up sparks, is heard 1.6 s later, since the island is 556 m
 away, and the louder ones come back from the ground overhead after 11.9 s. Water knocks
 under the boat, and bowed strings change chord with each sixth of a turn.

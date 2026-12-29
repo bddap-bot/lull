@@ -59,7 +59,7 @@ void main() {
    sum+=w*min(sky,vec3(5.0))*min(bounce*1.25,1.0);total+=w;
   }
   color=sum/total;
-  color+=vec3(0.0016,0.0052,0.0062)+EMBER*Blaze*0.0016;
+  color+=vec3(0.0016,0.0052,0.0062)+EMBER*0.0016;
   // Lakes up the walls and overhead glitter wherever their own moon stands right.
   vec3 toWindow=normalize(vec3(0.0,R,LENGTH)-p);
   vec3 half_=normalize(toWindow-rd);

@@ -1,6 +1,6 @@
 //! What is heard afloat in the hollow world: the fire's roar, its cracks and their echo from the
 //! ground overhead, water under the boat, and a slow chord for each sixth of a turn.
-use crate::ember_state::{angular_speed, FIRE, RADIUS};
+use crate::ember_state::{angular_speed, blaze, FIRE, RADIUS};
 use crate::rest::rest;
 use crate::synth::{ears, ease, Band, Random};
 use std::f32::consts::{PI, TAU};
@@ -44,6 +44,12 @@ pub enum Voice {
     Chord(usize),
 }
 
+impl Voice {
+    pub fn goes_round(self) -> bool {
+        matches!(self, Voice::Roar | Voice::Sizzle)
+    }
+}
+
 pub fn voices() -> impl Iterator<Item = Voice> {
     [Voice::Roar, Voice::Sizzle]
         .into_iter()
@@ -83,20 +89,13 @@ impl Voice {
                     if i % 4096 == 0 {
                         rest().await;
                     }
-                    let t = i as f32 / rate;
                     for (k, x) in frame.iter_mut().enumerate() {
                         let noise = random.range(-1., 1.);
                         if self == Voice::Roar {
-                            // The flames flap a few times a second.
-                            let flap = 1.
-                                + 0.24 * (TAU * 1.9 * t + k as f32).sin()
-                                + 0.20
-                                    * (TAU * 3.7 * t + 1.7 + 0.6 * k as f32 + (t * 2.1).sin())
-                                        .sin();
                             let (low, _) = rings[k][0].through(noise, 74., 0.7, rate);
                             let (_, body) = rings[k][1].through(noise, 210., 0.6, rate);
                             let (_, air) = rings[k][2].through(noise, 760., 0.5, rate);
-                            *x = 1.5 * low * flap + 0.36 * body * flap * flap + 0.05 * air * flap;
+                            *x = 1.5 * low + 0.36 * body + 0.05 * air;
                             *x *= if k == 0 { 1.24 } else { 0.84 };
                         } else {
                             if random.share() < 23. / rate {
@@ -197,7 +196,7 @@ impl Voice {
             }
             Voice::Lap(which) => {
                 let mut random = Random::new(40 + which as u32);
-                let lasting = 1.3 + 0.25 * which as f32;
+                let lasting = 2.8 + 0.4 * which as f32;
                 let sides = ears(random.range(-0.4, 0.5));
                 let mut frames = vec![[0.; 2]; (lasting * rate) as usize];
                 let mut rings = [Band::default(); 2];
@@ -347,9 +346,9 @@ impl Score {
             }
         }
         if seconds >= self.lap {
-            self.lap = seconds + self.random.range(1.1, 3.9) as f64;
+            self.lap = seconds + self.random.range(4., 13.) as f64;
             let which = (self.random.share() * LAPS as f32) as usize;
-            let volume = self.random.range(0.35, 0.8);
+            let volume = self.random.range(0.25, 0.6);
             cues.push(Cue {
                 voice: Voice::Lap(which),
                 volume,
@@ -361,7 +360,7 @@ impl Score {
             let voice = Voice::Chord(pane.rem_euclid(CHORDS as i64) as usize);
             cues.push(Cue {
                 voice,
-                volume: 0.62,
+                volume: 0.95,
             });
         }
         self.coming.retain(|(when, cue)| {
@@ -372,6 +371,22 @@ impl Score {
             !now
         });
         (leap, cues)
+    }
+}
+
+/// The roar's own slow swell, about 1. The beats of the blaze please the eye and tire the ear.
+fn breath(seconds: f64) -> f32 {
+    let beat = |period: f64, phase: f64| (seconds * TAU as f64 / period + phase).sin();
+    let early = |period: f64| 1.6 * beat(period, 0.);
+    (1. + 0.16 * beat(23.7, 0.4 + early(97.)) + 0.13 * beat(38.3, 2.1 + early(61.7))) as f32
+}
+
+/// How loud a sound that goes round is at a moment.
+pub fn loudness(voice: Voice, seconds: f64) -> f32 {
+    let seconds = seconds - delay();
+    match voice {
+        Voice::Roar => 0.25 * breath(seconds),
+        _ => 0.86 * blaze(seconds),
     }
 }
 
@@ -403,7 +418,7 @@ mod tests {
                 .fold(0_f32, |most, x| most.max(x.abs()));
             assert!((0.01..0.8).contains(&peak), "{voice:?} {peak}");
             let ends = [frames[0], frames[frames.len() - 1]];
-            if matches!(voice, Voice::Roar | Voice::Sizzle) {
+            if voice.goes_round() {
                 for k in 0..2 {
                     let step = |pair: &[Frame]| (pair[1][k] - pair[0][k]).powi(2);
                     let usual =
@@ -418,6 +433,40 @@ mod tests {
                 );
             }
         }
+    }
+    #[test]
+    fn the_roar_swells_slowly_and_to_no_beat() {
+        let loud: Vec<f32> = (0..36000)
+            .map(|i| loudness(Voice::Roar, i as f64 * 0.1))
+            .collect();
+        let crests: Vec<usize> = (1..loud.len() - 1)
+            .filter(|&i| loud[i - 1] < loud[i] && loud[i] >= loud[i + 1])
+            .collect();
+        let mut gaps: Vec<f32> = crests
+            .windows(2)
+            .map(|pair| (pair[1] - pair[0]) as f32 * 0.1)
+            .collect();
+        gaps.sort_by(f32::total_cmp);
+        let of_ten = |tenth: usize| gaps[gaps.len() * tenth / 10];
+        let [short, usual, long] = [1, 5, 9].map(of_ten);
+        assert!(
+            short > 12. && usual > 18. && long > 1.6 * short,
+            "{short} {usual} {long}"
+        );
+    }
+    #[test]
+    fn the_roar_itself_does_not_flap() {
+        let roar = made(Voice::Roar);
+        let loud: Vec<f32> = roar
+            .as_chunks::<{ RATE as usize / 10 }>()
+            .0
+            .iter()
+            .map(|part| part.iter().map(|x| x[0] * x[0]).sum::<f32>().sqrt())
+            .collect();
+        let mean = loud.iter().sum::<f32>() / loud.len() as f32;
+        let spread = loud.iter().map(|x| (x / mean - 1.).powi(2)).sum::<f32>();
+        let spread = (spread / loud.len() as f32).sqrt();
+        assert!(spread < 0.25, "{spread}");
     }
     #[test]
     fn a_crack_is_seen_then_heard_then_comes_back_from_overhead() {

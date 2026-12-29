@@ -2,7 +2,7 @@ use crate::audio::{
     load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
 };
 use crate::slowly::slowly;
-use lull::ember_audio::{delay, voices, Score, Voice};
+use lull::ember_audio::{loudness, voices, Score, Voice};
 use lull::ember_state::blaze;
 use macroquad::experimental::coroutines::start_coroutine;
 use macroquad::prelude::next_frame;
@@ -34,7 +34,7 @@ impl Soundscape {
             .iter()
             .flat_map(|made| made.lock().unwrap().clone())
         {
-            if matches!(voice, Voice::Roar | Voice::Sizzle) {
+            if voice.goes_round() {
                 // A browser keeps a loop it was told to stop.
                 set_sound_volume(&sound, 0.);
             } else {
@@ -54,13 +54,10 @@ impl Soundscape {
                 made
             });
             let made = made.lock().unwrap();
-            let strength = blaze(seconds - delay());
             self.level = (self.level + dt / 4.).min(1.);
             for (voice, sound) in made.iter() {
-                match voice {
-                    Voice::Roar => set_sound_volume(sound, self.level * 0.64 * strength * strength),
-                    Voice::Sizzle => set_sound_volume(sound, self.level * 0.68 * strength),
-                    _ => {}
+                if voice.goes_round() {
+                    set_sound_volume(sound, self.level * loudness(*voice, seconds));
                 }
             }
             for cue in cues {
@@ -79,7 +76,7 @@ async fn make(rate: u32, made: Made) {
     for voice in voices() {
         let file = slowly(0.003, voice.sound(rate)).await;
         if let Ok(sound) = load_sound_from_bytes(&file).await {
-            if matches!(voice, Voice::Roar | Voice::Sizzle) {
+            if voice.goes_round() {
                 let (looped, volume) = (true, 0.);
                 play_sound(&sound, PlaySoundParams { looped, volume });
             }
