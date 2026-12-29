@@ -16,7 +16,17 @@ seas, weather and dry country on it, and climbs overhead between two walls.
   the axis, 30° high, and turn with the world, so shadows keep still. The wall on that side shades
   the first 159 km of the floor, where the ring overhead still sheds a tenth as much.
 
-Artistic license: it stays that hour. The walls' piers are drawn some kilometres wide so that they can be seen.
+Artistic license: it stays that hour. The piers are kilometres wide.
+
+## The walls
+
+Before there was air they set 152 feet round each rim, a little over 41 km apart.
+On each foot a climbing foundry grew a hollow pier, and between piers the foundries
+hung four slabs at a time. They went all the way round before climbing another 10 km.
+Ten rounds closed the wall. The projecting lips of the moulds stayed on as ties.
+The piers take the thrust of the air. Their twin rails still carry the inspection lifts
+to the bright sheds at the crown. Below the snow line rain has washed dark fans down
+from the joints. Above the weather you can still tell one pour from the next.
 
 ## The land
 
