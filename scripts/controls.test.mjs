@@ -279,7 +279,8 @@ test("WebKit draws every piece", { timeout: 180000 }, async () => {
     };
   });
   mkdirSync("webkit-frames", { recursive: true });
-  for (const [i, piece] of ["forest", "dice", "ribbons", "nacre", "ember", "drift"].entries()) {
+  const pieces = (await (await fetch(new URL("pieces", address))).text()).trim().split("\n");
+  for (const [i, piece] of pieces.entries()) {
     await page.keyboard.press(`${i + 1}`);
     await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", `Digit${i + 1}`);
     await page.waitForFunction((index) => window.drawn === index, i);

@@ -68,6 +68,12 @@ mod tests {
     use crate::transition::selection;
 
     #[test]
+    fn published_names_are_the_catalog() {
+        let names = CATALOG.iter().map(|entry| entry.name.to_lowercase());
+        assert!(include_str!("../../web/pieces").lines().eq(names));
+    }
+
+    #[test]
     fn unique_direct_choices() {
         assert!(!CATALOG.is_empty());
         for (i, entry) in CATALOG.iter().enumerate() {

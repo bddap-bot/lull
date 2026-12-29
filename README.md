@@ -135,14 +135,16 @@ Steam does not: allow it over Steam's DevTools port with a `Runtime.evaluate` th
 
 The live gallery is the same build. To follow it, fetch
 <https://bddap-bot.github.io/lull/SHA256SUMS> and, when it changes, the files it
-lists. `commit` among them names the source revision.
+lists. `commit` among them names the source revision, and `pieces` holds the names that
+`?piece=` takes, one to a line.
 
 ## Add a place
 
 Put each piece in `src/pieces/`, with its own geometry, animation, and audio
-synthesis. Register it in the catalog and renderer dispatch. Keep selection
-independent of rendering; never restart a piece simply because the same catalog
-entry wins the next hour. See [the design](DESIGN.md) and the collection epic.
+synthesis. Register it in `CATALOG` in `src/pieces/mod.rs`, and its name in lower case
+in `web/pieces`, in the same order. Keep selection independent of rendering; never
+restart a piece simply because the same catalog entry wins the next hour. See
+[the design](DESIGN.md) and the collection epic.
 
 ## License
 
