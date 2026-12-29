@@ -2,6 +2,7 @@ use lull::dice_physics::{geometry::FaceChamber, Dance};
 use macroquad::prelude::*;
 
 pub struct Dice {
+    sound: Option<crate::audio::Sound>,
     material: Material,
     planes: Vec<Vec<Vec4>>,
     chambers: Vec<FaceChamber>,
@@ -9,6 +10,37 @@ pub struct Dice {
     time: f64,
 }
 
+impl super::Place for Dice {
+    async fn open() -> Self {
+        let mut dice = Self::new();
+        dice.sound = crate::audio::load_sound_from_bytes(&lull::dice_audio::soundscape())
+            .await
+            .ok();
+        dice
+    }
+    fn frame(&mut self, _: f64, _: bool) {
+        self.draw(macroquad::prelude::get_frame_time());
+    }
+    fn hush(&mut self) {
+        if let Some(sound) = &self.sound {
+            crate::audio::stop_sound(sound);
+        }
+    }
+    fn start(&self) {
+        if let Some(sound) = &self.sound {
+            crate::audio::play_sound(
+                sound,
+                crate::audio::PlaySoundParams {
+                    looped: true,
+                    volume: 0.45,
+                },
+            );
+        }
+    }
+    fn audio_available(&self) -> bool {
+        self.sound.is_some()
+    }
+}
 impl Dice {
     pub fn new() -> Self {
         let material = load_material(
@@ -49,6 +81,7 @@ impl Dice {
             .collect();
         let chambers = dance.solids.iter().map(FaceChamber::new).collect();
         Self {
+            sound: None,
             chambers,
             material,
             planes,

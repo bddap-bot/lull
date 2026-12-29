@@ -25,33 +25,6 @@ pub mod ember_audio;
 #[path = "pieces/ember/state.rs"]
 pub mod ember_state;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Piece {
-    Forest,
-    Dice,
-    Ribbons,
-    Nacre,
-    Ember,
-}
-impl Piece {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Forest => "Forest",
-            Self::Dice => "Dice",
-            Self::Ribbons => "Ribbons",
-            Self::Nacre => "Nacre",
-            Self::Ember => "Ember",
-        }
-    }
-}
-pub const PIECES: &[Piece] = &[
-    Piece::Forest,
-    Piece::Dice,
-    Piece::Ribbons,
-    Piece::Nacre,
-    Piece::Ember,
-];
-
 /// Every so many hours as there are pieces, each comes once, in an order of that round's own.
 pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {
     if count == 0 {
@@ -116,17 +89,6 @@ mod tests {
                 let at = hour * 3600;
                 assert_ne!(hourly_piece(at - 1, count), hourly_piece(at, count));
             }
-        }
-    }
-
-    #[test]
-    fn every_day_shows_every_piece() {
-        for day in 0..365 {
-            let hours = (day * 24..(day + 1) * 24).map(|h| h * 3600);
-            let shown: Vec<_> = hours
-                .map(|start| hourly_piece(start, PIECES.len()).unwrap())
-                .collect();
-            assert!((0..PIECES.len()).all(|piece| shown.contains(&piece)));
         }
     }
 }

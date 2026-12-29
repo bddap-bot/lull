@@ -14,6 +14,17 @@ pub struct Nacre {
     time: f64,
 }
 
+impl super::Place for Nacre {
+    async fn open() -> Self {
+        Self::new()
+    }
+    fn frame(&mut self, _: f64, heard: bool) {
+        self.draw(macroquad::prelude::get_frame_time(), heard);
+    }
+    fn hush(&mut self) {
+        Self::hush(self);
+    }
+}
 impl Nacre {
     pub fn new() -> Self {
         let material = load_material(

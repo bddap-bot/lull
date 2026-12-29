@@ -250,6 +250,17 @@ fn solid() -> PipelineParams {
     }
 }
 
+impl super::Place for Ember {
+    async fn open() -> Self {
+        Self::new(crate::device_rate(), crate::epoch() as u32)
+    }
+    fn frame(&mut self, _: f64, heard: bool) {
+        self.draw(macroquad::prelude::get_frame_time(), heard);
+    }
+    fn hush(&mut self) {
+        Self::hush(self);
+    }
+}
 impl Ember {
     /// Each seed strews the cracks differently.
     pub fn new(sound_rate: u32, seed: u32) -> Self {

@@ -24,6 +24,7 @@ pub const ELK_SOON: f64 = elk::FIRST - 5.;
 const VIEW: f32 = 1.38;
 
 pub struct Forest {
+    offset: f64,
     ground: StaticGeometry,
     conifers: Stand,
     water: StaticGeometry,
@@ -148,6 +149,17 @@ fn trees() -> Vec<Tree> {
     grown.chain(young).chain(old).collect()
 }
 
+impl super::Place for Forest {
+    async fn open() -> Self {
+        Self::new(crate::device_rate(), crate::epoch() as u32)
+    }
+    fn frame(&mut self, elapsed: f64, heard: bool) {
+        self.draw(elapsed + self.offset, heard);
+    }
+    fn hush(&mut self) {
+        Self::hush(self);
+    }
+}
 impl Forest {
     /// `sound_rate` is the device's own, or the sound clicks where it loops. Each seed strews the
     /// small sounds differently.
@@ -184,6 +196,11 @@ impl Forest {
         )
         .unwrap();
         Self {
+            offset: if std::env::args().any(|arg| arg == "--elk-preview") {
+                ELK_SOON
+            } else {
+                0.
+            },
             ground,
             conifers,
             water,

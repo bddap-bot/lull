@@ -3,3 +3,82 @@ pub mod ember;
 pub mod forest;
 pub mod nacre;
 pub mod ribbons;
+
+use std::{future::Future, pin::Pin};
+
+pub trait Place {
+    async fn open() -> Self
+    where
+        Self: Sized;
+    fn frame(&mut self, elapsed: f64, heard: bool);
+    fn start(&self) {}
+    fn hush(&mut self);
+    fn audio_available(&self) -> bool {
+        true
+    }
+}
+
+type Opening = Pin<Box<dyn Future<Output = Box<dyn Place>>>>;
+
+pub struct Entry {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub pale: bool,
+    pub preload: bool,
+    pub open: fn() -> Opening,
+}
+
+impl Entry {
+    const fn new<P: Place + 'static>(name: &'static str, title: &'static str) -> Self {
+        Self {
+            name,
+            title,
+            pale: false,
+            preload: true,
+            open: || Box::pin(async { Box::new(P::open().await) as Box<dyn Place> }),
+        }
+    }
+}
+
+pub const CATALOG: &[Entry] = &[
+    Entry::new::<forest::Forest>("Forest", "MOONLIT FOREST"),
+    Entry::new::<dice::Dice>("Dice", "DICE · INNER LIGHT"),
+    Entry {
+        pale: true,
+        ..Entry::new::<ribbons::Ribbons>("Ribbons", "RIBBONS")
+    },
+    Entry {
+        preload: false,
+        ..Entry::new::<nacre::Nacre>("Nacre", "NACRE · CYLINDER GARDEN")
+    },
+    Entry {
+        preload: false,
+        ..Entry::new::<ember::Ember>("Ember", "EMBER · HOLLOW WORLD")
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::CATALOG;
+    use lull::hourly_piece;
+
+    #[test]
+    fn unique_direct_choices() {
+        for (i, entry) in CATALOG.iter().enumerate() {
+            assert!(!entry.name.is_empty() && !entry.title.is_empty());
+            assert!(!CATALOG[..i]
+                .iter()
+                .any(|other| other.name.to_lowercase() == entry.name.to_lowercase()));
+        }
+    }
+    #[test]
+    fn every_day_shows_every_piece() {
+        for day in 0..365 {
+            let hours = (day * 24..(day + 1) * 24).map(|h| h * 3600);
+            let shown: Vec<_> = hours
+                .map(|start| hourly_piece(start, CATALOG.len()).unwrap())
+                .collect();
+            assert!((0..CATALOG.len()).all(|piece| shown.contains(&piece)));
+        }
+    }
+}

@@ -1,4 +1,20 @@
 "use strict";
+const direct = new URLSearchParams(location.search).get("piece");
+let pendingPick = -1;
+function takePick() {
+  const pick = pendingPick;
+  pendingPick = -1;
+  return pick;
+}
+
+function registerPlace(namePtr, nameLen, titlePtr, titleLen) {
+  const decoder = new TextDecoder();
+  const name = decoder.decode(getArray(namePtr, Uint8Array, nameLen));
+  const title = decoder.decode(getArray(titlePtr, Uint8Array, titleLen));
+  window.addPlace?.(name, title);
+  return Number(name.toLowerCase() === direct);
+}
+
 if (!("screensaver" in document.documentElement.dataset)) {
   const root = document.documentElement;
   const piece = document.getElementById("glcanvas");
@@ -6,6 +22,19 @@ if (!("screensaver" in document.documentElement.dataset)) {
   const controls = document.getElementById("controls");
   const fullscreen = document.getElementById("fullscreen");
   const buttons = [...controls.querySelectorAll("button[data-key]")];
+
+  const shuffleButton = controls.querySelector("[data-key=KeyS]");
+  let count = 0;
+  window.addPlace = (name, title) => {
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.title = title;
+    button.dataset.index = count;
+    button.dataset.key = `Digit${++count}`;
+    if (count <= 9) piece.setAttribute("aria-label", piece.getAttribute("aria-label") + ` ${count} ${name}.`);
+    shuffleButton.before(button);
+    buttons.push(button);
+  };
 
   let fade;
   const hide = () => root.classList.remove("revealed");
@@ -40,7 +69,9 @@ if (!("screensaver" in document.documentElement.dataset)) {
     const button = target.closest("button");
     if (!button) return;
     if (sound === "waiting" && button.dataset.key !== "KeyM") press("Space");
-    button === fullscreen ? toggleFullscreen() : press(button.dataset.key);
+    if (button === fullscreen) toggleFullscreen();
+    else if (button.dataset.index !== undefined) pendingPick = Number(button.dataset.index);
+    else press(button.dataset.key);
   });
   // The piece keeps the keyboard when a pointer presses a button.
   controls.addEventListener("mousedown", (event) => event.preventDefault());

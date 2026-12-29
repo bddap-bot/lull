@@ -8,7 +8,7 @@ pub fn selection(now: f64, picked: Option<usize>) -> (usize, Fade) {
     if let Some(piece) = picked {
         return (piece, Fade { phase: 1. });
     }
-    let piece = lull::hourly_piece(now as u64, lull::PIECES.len()).unwrap();
+    let piece = lull::hourly_piece(now as u64, crate::pieces::CATALOG.len()).unwrap();
     let second = now % 3600.;
     let phase = if second < 6. {
         second / 6.

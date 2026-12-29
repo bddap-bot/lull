@@ -35,6 +35,17 @@ pub struct Ribbons {
     trail: Vec<[Corner; BODIES]>,
 }
 
+impl super::Place for Ribbons {
+    async fn open() -> Self {
+        Self::new(crate::epoch() / 3600)
+    }
+    fn frame(&mut self, _: f64, heard: bool) {
+        self.draw(macroquad::prelude::get_frame_time(), heard);
+    }
+    fn hush(&mut self) {
+        Self::hush(self);
+    }
+}
 impl Ribbons {
     pub fn new(seed: u64) -> Self {
         let ctx = unsafe { get_internal_gl() }.quad_context;

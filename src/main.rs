@@ -6,14 +6,15 @@ mod metrics;
 mod pieces;
 mod slowly;
 mod transition;
-use audio::{load_sound_from_bytes, play_sound, stop_sound, PlaySoundParams};
 use macroquad::prelude::*;
+use pieces::CATALOG;
 
 #[cfg(target_arch = "wasm32")]
 extern "C" {
     fn epoch_seconds() -> f64;
     fn screensaver_page() -> i32;
-    fn initial_piece() -> i32;
+    fn register_place(name: *const u8, len: usize, title: *const u8, title_len: usize) -> i32;
+    fn take_pick() -> i32;
     fn sound_seconds() -> f64;
     fn sound_rate() -> f64;
     fn gallery_changed(piece: i32, shuffle: i32, sound: i32);
@@ -49,14 +50,37 @@ fn device_rate() -> u32 {
         44100
     }
 }
-/// By place in the catalog.
-const KEYS: [KeyCode; lull::PIECES.len()] = [
+const KEYS: &[KeyCode] = &[
     KeyCode::Key1,
     KeyCode::Key2,
     KeyCode::Key3,
     KeyCode::Key4,
     KeyCode::Key5,
+    KeyCode::Key6,
+    KeyCode::Key7,
+    KeyCode::Key8,
+    KeyCode::Key9,
 ];
+
+#[cfg(target_arch = "wasm32")]
+fn initial_choice() -> Option<usize> {
+    let mut choice = None;
+    for (i, entry) in CATALOG.iter().enumerate() {
+        let (name, title) = (entry.name, entry.title);
+        if unsafe { register_place(name.as_ptr(), name.len(), title.as_ptr(), title.len()) } != 0 {
+            choice = Some(i);
+        }
+    }
+    choice
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn initial_choice(args: &[String]) -> Option<usize> {
+    CATALOG
+        .iter()
+        .position(|entry| args.contains(&format!("--{}", entry.name.to_lowercase())))
+}
+
 fn epoch() -> u64 {
     wall_time() as u64
 }
@@ -105,11 +129,6 @@ async fn main() {
     let native = !cfg!(target_arch = "wasm32");
     // The web page has controls of its own.
     let mut clean = !native || screensaver || args.iter().any(|x| x == "--clean");
-    let offset = if args.iter().any(|x| x == "--elk-preview") {
-        pieces::forest::ELK_SOON
-    } else {
-        0.
-    };
     if screensaver && native {
         set_fullscreen(true);
     }
@@ -124,26 +143,23 @@ async fn main() {
         }
     }
     audio::init();
-    let mut forest = pieces::forest::Forest::new(device_rate(), epoch() as u32);
-    let mut dice = pieces::dice::Dice::new();
-    let mut nacre: Option<pieces::nacre::Nacre> = None;
-    let mut ember: Option<pieces::ember::Ember> = None;
-    let dice_sound = load_sound_from_bytes(&lull::dice_audio::soundscape())
-        .await
-        .ok();
-    let mut ribbons = pieces::ribbons::Ribbons::new(epoch() / 3600);
+    let mut places = Vec::new();
+    for entry in CATALOG {
+        places.push(if entry.preload {
+            Some((entry.open)().await)
+        } else {
+            None
+        });
+    }
     #[cfg(target_arch = "wasm32")]
-    let initial = unsafe { initial_piece() };
+    let initial = initial_choice();
     #[cfg(not(target_arch = "wasm32"))]
-    let initial = lull::PIECES
-        .iter()
-        .position(|piece| args.contains(&format!("--{}", piece.name().to_lowercase())))
-        .map_or(-1, |i| i as i32);
-    let mut manual = initial.max(0) as usize;
+    let initial = initial_choice(&args);
+    let mut manual = initial.unwrap_or_default();
     let mut active: Option<usize> = None;
     let mut sound = Sound::Waiting;
     let mut sound_moved = (sound_clock(), f64::NEG_INFINITY);
-    let mut shuffle = initial < 0;
+    let mut shuffle = initial.is_none();
     let mut full = screensaver;
     #[cfg(target_os = "linux")]
     let mut metrics = args
@@ -208,9 +224,13 @@ async fn main() {
         if is_key_pressed(KeyCode::S) {
             shuffle = true;
         }
-        for (i, key) in KEYS.iter().enumerate() {
+        #[cfg(target_arch = "wasm32")]
+        let pick = unsafe { take_pick() } as usize;
+        #[cfg(not(target_arch = "wasm32"))]
+        let pick = usize::MAX;
+        for i in 0..CATALOG.len() {
             let clicked = !clean && pointer.is_some_and(|p| picker_rect(i).contains(p));
-            if is_key_pressed(*key) || clicked {
+            if KEYS.get(i).is_some_and(|key| is_key_pressed(*key)) || clicked || pick == i {
                 shuffle = false;
                 manual = i;
             }
@@ -227,39 +247,17 @@ async fn main() {
         let requested = (sound == Sound::On).then_some(selected);
         if active != requested {
             if let Some(i) = active {
-                match lull::PIECES[i] {
-                    lull::Piece::Forest => forest.hush(),
-                    lull::Piece::Ribbons => ribbons.hush(),
-                    lull::Piece::Nacre => {
-                        if let Some(nacre) = &nacre {
-                            nacre.hush();
-                        }
-                    }
-                    lull::Piece::Ember => {
-                        if let Some(ember) = &mut ember {
-                            ember.hush();
-                        }
-                    }
-                    lull::Piece::Dice => {
-                        if let Some(sound) = &dice_sound {
-                            stop_sound(sound);
-                        }
-                    }
-                }
+                places[i].as_mut().unwrap().hush();
             }
         }
         audio::fade(fade.gain());
+        if places[selected].is_none() {
+            places[selected] = Some((CATALOG[selected].open)().await);
+        }
+        let place = places[selected].as_mut().unwrap();
         if active != requested {
-            if requested.map(|i| lull::PIECES[i]) == Some(lull::Piece::Dice) {
-                if let Some(sound) = &dice_sound {
-                    play_sound(
-                        sound,
-                        PlaySoundParams {
-                            looped: true,
-                            volume: 0.45,
-                        },
-                    );
-                }
+            if requested.is_some() {
+                place.start();
             }
             active = requested;
         }
@@ -268,19 +266,7 @@ async fn main() {
             sound_moved = (now, t);
         }
         let heard = active.is_some() && t - sound_moved.1 < 0.3;
-        match lull::PIECES[selected] {
-            lull::Piece::Forest => forest.draw(t + offset, heard),
-            lull::Piece::Dice => dice.draw(get_frame_time()),
-            lull::Piece::Nacre => nacre
-                .get_or_insert_with(pieces::nacre::Nacre::new)
-                .draw(get_frame_time(), heard),
-            lull::Piece::Ember => ember
-                .get_or_insert_with(|| pieces::ember::Ember::new(device_rate(), epoch() as u32))
-                .draw(get_frame_time(), heard),
-            lull::Piece::Ribbons => {
-                ribbons.draw(get_frame_time(), heard);
-            }
-        }
+        place.frame(t, heard);
         fade.draw();
         if !clean {
             let mode = if shuffle {
@@ -288,7 +274,7 @@ async fn main() {
             } else {
                 "Selected piece"
             };
-            let audio = if lull::PIECES[selected] == lull::Piece::Dice && dice_sound.is_none() {
+            let audio = if !place.audio_available() {
                 "Audio unavailable"
             } else if sound == Sound::On {
                 "Sound on · M mute"
@@ -298,17 +284,11 @@ async fn main() {
             let footer = "S Shuffle   F Fullscreen   H Hide";
             let status = format!("{mode}   {audio}");
             let font_size = (screen_width() / 34.0).clamp(10.0, 18.0);
-            let title = match lull::PIECES[selected] {
-                lull::Piece::Forest => "MOONLIT FOREST",
-                lull::Piece::Dice => "DICE · INNER LIGHT",
-                lull::Piece::Ribbons => "RIBBONS",
-                lull::Piece::Nacre => "NACRE · CYLINDER GARDEN",
-                lull::Piece::Ember => "EMBER · HOLLOW WORLD",
-            };
-            let labels: Vec<String> = lull::PIECES
+            let title = CATALOG[selected].title;
+            let labels: Vec<String> = CATALOG
                 .iter()
                 .enumerate()
-                .map(|(i, piece)| format!("{}  {}", i + 1, piece.name()))
+                .map(|(i, piece)| format!("{}  {}", i + 1, piece.name))
                 .collect();
             // Atlas growth must happen before any glyph using the old texture is queued.
             for (text, size) in [
@@ -320,7 +300,7 @@ async fn main() {
             ] {
                 measure_text(text, None, size, 1.);
             }
-            let pale = lull::PIECES[selected] == lull::Piece::Ribbons && fade.gain() > 0.4;
+            let pale = CATALOG[selected].pale && fade.gain() > 0.4;
             let ink = |light| {
                 if pale {
                     Color::new(0.06, 0.10, 0.15, 0.9)
@@ -383,5 +363,21 @@ async fn main() {
 }
 
 fn picker_rect(index: usize) -> Rect {
-    Rect::new(28. + index as f32 * 132., 92., 124., 44.)
+    let columns = ((screen_width() - 48.) / 132.).max(1.) as usize;
+    Rect::new(
+        28. + (index % columns) as f32 * 132.,
+        92. + (index / columns) as f32 * 52.,
+        124.,
+        44.,
+    )
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[test]
+fn flags_follow_catalog_order() {
+    for (index, entry) in CATALOG.iter().enumerate() {
+        let flag = format!("--{}", entry.name.to_lowercase());
+        assert_eq!(initial_choice(&[flag]), Some(index));
+    }
+    assert_eq!(initial_choice(&["--unknown".into()]), None);
 }
