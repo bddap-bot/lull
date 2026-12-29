@@ -62,6 +62,12 @@ vec2 plantCenter(vec2 cell) {
  float aside=hash(cell+31.0);
  return (cell+0.5)*0.65+0.035*(vec2(aside,stir(aside*2048.0)/2048.0)-0.5);
 }
+// The same outline clips the intersection and locates the gilt edge.
+float fanRadius(float angle,float seed) {
+ float scallop=0.5+0.5*cos(angle*(seed>0.8?13.0:9.0)+seed*10.0);
+ return (0.51+0.44*sqrt(scallop)+0.035*sin(5.0*angle+seed*31.0)
+         +0.015*cos(63.0*angle));
+}
 void vegetation(vec3 ro,vec3 rd,inout float closest,inout float id,inout vec3 normal,inout vec2 leafUV) {
  vec2 cell=floor(ro.xz/0.65);
  vec2 direction=mix(vec2(-1),vec2(1),step(vec2(0),rd.xz));
@@ -75,14 +81,23 @@ void vegetation(vec3 ro,vec3 rd,inout float closest,inout float id,inout vec3 no
   if(abs(center.x)<12.0 && center.y<15.0) {
    float seed=hash(cell);
    float base=relief(vec2(asin(center.x/R)*R,center.y));
-   if(base>0.035 && seed>0.14 && noise(center*0.47)>0.29) {
+   // A few water fans emerge from the submerged margin at the bend.
+   bool margin=center.y< -4.0 && base<0.0 && (cell==vec2(-7,-11) ||
+        cell==vec2(-5,-12) || cell==vec2(-8,-10) || cell==vec2(-4,-11));
+   if(margin || (base>0.035 && seed>0.14 && noise(center*0.47)>0.29)) {
+    if(margin) seed=0.16+0.21*seed;
     float y=R-sqrt((R-base)*(R-base)-center.x*center.x);
     vec3 origin=ro+rd*entry-vec3(center.x,y,center.y),ray=rd;
-    float sway=sin(Phases.z+cell.y*0.9)*0.023*Swell;
+    float sway=(sin(Phases.z+cell.y*0.9)+0.38*sin(Phases.x+center.x))*0.030*Swell;
     origin.x+=sway*origin.y; ray.x+=sway*ray.y;
     bool shrub=seed<0.38,tall=seed>0.8;
     float height=(shrub?0.20+seed*0.25:(tall?1.05+(seed-0.8)*2.0:0.34+seed*1.03))*(1.0-smoothstep(11.0,15.0,center.y));
+    if(margin) {
+     height=-base+0.09+0.23*seed+0.013*sin(Phases.x+center.y*5.0);
+     if(cell.x==-7.0) height+=0.18;
+    }
     float spread=shrub?0.27:(tall?0.145:0.23);
+    if(margin && cell.x>=-5.0) spread=0.21;
     float horizontal=dot(ray.xz,ray.xz);
     float along=dot(origin.xz,ray.xz);
     // No part of the plant leaves this cylinder: its crowns tilt and droop less than the margin.
@@ -96,14 +111,14 @@ void vegetation(vec3 ro,vec3 rd,inout float closest,inout float id,inout vec3 no
       float t=entry+dt;
       vec3 at=origin+ray*dt;
       if(dt>=0.0 && t<closest && at.y>=0.0 && at.y<height) {
-       closest=t;id=4.0+seed;normal=normalize(vec3(at.x,at.x*sway,at.z));leafUV=vec2(atan(at.z,at.x)*0.02,at.y*0.5);
+       closest=t;id=5.0+seed;normal=normalize(vec3(at.x,at.x*sway,at.z));leafUV=vec2(atan(at.z,at.x)*0.02,at.y*0.5);
       }
      }
      for(int crown=0;crown<3;crown++) {
       if(crown==2 && !tall)break;
-      float curvature=shrub?0.85:(tall?4.4:3.0);
+      float curvature=margin?-1.05:(shrub?0.85:(tall?4.4:3.0));
       float top=height*(1.0-float(crown)*(tall?0.26:0.33));
-      float tilt=0.40*sin(seed*31.0+float(crown)*2.3);
+      float tilt=(margin?0.22:0.45)*sin(seed*31.0+float(crown)*2.3);
       float azimuth=seed*6.2831853+float(crown)*1.7;
       vec3 side=vec3(cos(azimuth)*cos(tilt),-sin(tilt),sin(azimuth)*cos(tilt));
       vec3 vertical=vec3(cos(azimuth)*sin(tilt),cos(tilt),sin(azimuth)*sin(tilt));
@@ -117,9 +132,10 @@ void vegetation(vec3 ro,vec3 rd,inout float closest,inout float id,inout vec3 no
        float t=entry+dt;
        vec3 at=leafOrigin+leafRay*dt;
        float a=atan(at.z,at.x);
-       float petal=spread*(0.84+0.16*cos(a*(tall?13.0:9.0)+seed*10.0))*(1.0-float(crown)*0.13);
+       float size=spread*(1.0-float(crown)*0.13);
+       float petal=size*fanRadius(a,seed);
        if(dt>=0.0 && t<closest && length(at.xz)<petal && (origin+ray*dt).y>0.0) {
-        closest=t; id=4.0+seed; leafUV=at.xz;
+        closest=t; id=4.0+seed; leafUV=at.xz/size;
         normal=side*(2.0*curvature*at.x)+vertical+across*(2.0*curvature*at.z);
         normal.y+=normal.x*sway;
         normal=normalize(normal);
@@ -137,9 +153,33 @@ void vegetation(vec3 ro,vec3 rd,inout float closest,inout float id,inout vec3 no
 
 float line(float x,float width,float across) { float aa=min(0.5,across*0.65); return (1.0-smoothstep(width+aa,width*2.0+aa,abs(fract(x)-0.5)))*(1.0-smoothstep(0.3,0.8,aa)); }
 float line(float x,float width) { return line(x,width,fwidth(x)); }
-vec3 environment(vec3 rd) {
- float glow=pow(max(0.0,dot(rd,normalize(vec3(-0.35,0.7,0.6)))),5.0);
- return mix(vec3(0.14,0.31,0.35),vec3(0.93,0.81,0.61),glow);
+const vec3 gold=vec3(1.0,0.61,0.24);
+const vec3 dusk=vec3(0.025,0.135,0.19);
+const vec3 pearl=vec3(1.0,0.93,0.67);
+
+// A rose window. Two families of intersecting arcs share the same divisions
+// as the outer panes. Fade the lead into the light at the centre.
+vec3 windowLight(vec2 disk) {
+ float r=length(disk), a=atan(disk.y,disk.x);
+ float sector=a*12.0/6.2831853;
+ float lobe=cos(12.0*a);
+ float arc=r+0.105*lobe;
+ float other=r-0.105*lobe;
+ float clouds=fbm(disk*5.0+vec2(sin(Phases.w),cos(Phases.w))*0.25);
+ float filigree=line(arc*3.0,0.012)+line(other*3.0,0.012);
+ float seam=line(sector*2.0,0.011)*smoothstep(0.56,0.86,r);
+ float band=smoothstep(0.82,0.84,r);
+ float trim=line(r*13.0,0.04)+line(sector*12.0,0.08);
+ float bead=length(vec2(fract(sector*4.0)-0.5,(r-0.91)*8.0));
+ vec3 glass=mix(gold,dusk,smoothstep(0.23,1.08,r+0.24*(clouds-0.5)));
+ glass+=gold*(0.14*lobe*lobe+0.26*clouds);
+ glass=mix(glass,dusk,0.68*band);
+ glass=mix(glass,ink,0.56*min(1.0,filigree+seam));
+ glass+=gold*(band*trim*0.35+0.8*(1.0-smoothstep(0.06,0.16,bead)));
+ glass+=gold*0.6*line(r*6.0+0.5,0.012);
+ glass+=pearl*0.22*line(sector*8.0,0.035)*(1.0-smoothstep(0.25,0.63,r));
+ glass=mix(glass,pearl,exp(-r*r*10.0));
+ return mix(glass*0.83,pearl,1.0-smoothstep(0.135,0.15,r));
 }
 vec3 shade(vec3 p, vec3 rd, vec3 n,float t,float id,vec2 leafUV) {
  vec2 q=groundUV(p);
@@ -154,50 +194,71 @@ vec3 shade(vec3 p, vec3 rd, vec3 n,float t,float id,vec2 leafUV) {
  }
  float detail=1.0-smoothstep(8.0,75.0,t);
  float fine=mix(fbm(q*0.07),fbm(q*1.4),detail);
- float contour=line(h*15.0,0.035)*smoothstep(0.58,0.8,h);
  vec3 col;
  if(id<1.5) {
-  col=mix(coral,paper,0.30+0.28*fine);
-  col=mix(col,ink,contour*0.09*detail);
-  float grass=smoothstep(0.35,0.63,fbm(q*0.8))*smoothstep(0.16,0.6,h);
-  col=mix(col,mix(ink,jade,0.6+0.4*fine),grass*0.80);
-  float etch=line(q.x*24.0+q.y*9.0+noise(q*3.0),0.06);
-  col*=vec3(0.28,0.38,0.39)+vec3(1.25,1.08,0.80)*diffuse*shadow;
-  col-=etch*0.035*detail;
+  float fleck=fbm(q*9.0);
+  float terrace=h*9.0+fleck*0.35;
+  float layers=line(terrace,0.05);
+  float grass=smoothstep(0.32,0.61,fine+0.46*(fleck-0.5));
+  col=mix(coral*0.84,jade*0.82,grass);
+  col=mix(ink,col,(0.35+0.72*diffuse*shadow)*(0.55+0.85*fleck));
+  col+=gold*layers*0.145;
+  col+=paper*line(terrace*3.0,0.04)*0.065;
+  col+=gold*smoothstep(0.64,0.78,fleck)*0.68;
+  col=mix(col,ink,line(q.x*24.0+q.y*9.0+fleck,0.04)*0.16*detail);
  } else if(id<2.5) {
   float a=q.x*9.0+q.y*21.0+Phases.x;
   float b=q.y*37.0-q.x*17.0-Phases.y;
   float c=q.x*84.0-q.y*36.0+Phases.x*2.0;
   float wave=sin(a)+0.45*sin(b)+0.12*sin(c);
   vec3 wn=normalize(n+vec3(cos(a)*0.03-cos(b)*0.026+cos(c)*0.023,0.,cos(a)*0.07+cos(b)*0.055-cos(c)*0.010)*(0.7+0.6*Swell));
-  float fresnel=0.05+0.85*pow(1.0-max(dot(-rd,wn),0.0),3.0);
-  col=mix(ink*0.65,jade*0.64,exp(min(h,0.0)*5.0));
-  col=mix(col,environment(reflect(rd,wn)),fresnel*0.78);
-  float crest=smoothstep(1.0,1.5,wave)*smoothstep(0.3,0.7,noise(q*2.0));
-  col+=paper*crest*(0.018+0.07*fresnel);
-  float coast=1.0-smoothstep(0.0,0.055,-h);
-  col=mix(col,paper,coast*0.25*(0.65+0.2*wave));
-  float glint=pow(max(0.0,dot(reflect(-light,wn),-rd)),48.0);
-  col+=paper*glint*0.75;
+  vec3 mirror=reflect(rd,wn);
+  float crossLight=abs(mirror.x-light.x);
+  float path=exp(-crossLight*4.2);
+  float sky=smoothstep(0.08,0.38,mirror.y);
+  float silk=fbm(q*vec2(2.5,13.0)+vec2(sin(Phases.y),cos(Phases.x)));
+  col=mix(dusk*0.50,jade*0.67,0.22*silk+0.63*sky);
+  col+=vec3(0.53,0.28,0.10)*path*(0.35+sky);
+  float glint=length((mirror.xy-light.xy)*vec2(1.1,0.68));
+  col+=gold*(1.0-smoothstep(0.04,0.29,glint))*0.46;
+  col+=pearl*0.36*(1.0-smoothstep(0.062,0.10,glint+0.12*(silk-0.5)));
+  float crest=line(q.y*6.0+wave*0.32+silk,0.044);
+  col+=mix(jade,gold,path)*crest*smoothstep(0.34,0.76,silk)*0.45;
+  float coast=1.0-smoothstep(0.0,0.05,-h);
+  col+=paper*coast*(0.24+0.15*wave);
+  col=mix(col,mix(dusk,jade,0.45*fine),smoothstep(12.0,42.0,t));
  } else if(id<3.5) {
-  float panel=line(q.x*1.1,0.04);
-  col=mix(ink,coral,0.5+0.4*diffuse);
-  col=mix(col,paper,panel*0.27);
-  col+=paper*pow(max(0.0,dot(reflect(-light,n),-rd)),32.0)*0.5;
- } else {
-  vec2 local=leafUV;
-  float vein=line(atan(local.y,local.x)*9.0/6.28318+length(local)*3.0,0.04);
+  float panel=line(q.x*1.1,0.022);
+  float rail=atan(mod(p.z+8.0,24.0)-12.0,length(p.xy-vec2(0,R))-R+1.6);
+  col=mix(ink,dusk,diffuse)+gold*(0.25*diffuse+panel*0.28);
+  col+=gold*(line(rail*1.6,0.035)*0.45+line(q.x*4.0,0.08)*0.15);
+ } else if(id<5.0) {
   float seed=id-4.0;
-  col=seed<0.38?mix(paper,coral,0.18):(seed>0.8?mix(coral,paper,0.62):mix(jade,paper,0.18+0.28*sin(seed*23.0)));
-  col=mix(col,ink,vein*0.38);
-  col*=vec3(0.25,0.39,0.40)+vec3(1.05,0.92,0.68)*(0.35+0.65*abs(dot(n,light)));
-  col+=paper*line(length(local)*55.0+sin(atan(local.y,local.x)*18.0)*0.23,0.025)*0.09;
-  col+=coral*pow(1.0-abs(dot(n,-rd)),3.0)*0.4;
+  float a=atan(leafUV.y,leafUV.x);
+  float r=length(leafUV);
+  float rib=(a*(seed>0.8?13.0:9.0)+seed*10.0)/6.2831853;
+  float fold=abs(fract(rib+0.5)-0.5);
+  float edge=fanRadius(a,seed)-r;
+  float lightness=abs(dot(n,light));
+  float striae=line(r*12.0+fold*3.0,0.055);
+  float veins=line(rib+0.5,0.021)+0.42*line(rib*5.0+0.5,0.045);
+  vec3 pigment=seed<0.38?mix(coral,gold,0.32):(seed>0.8?paper:jade);
+  col=mix(ink,pigment,(0.22+0.78*lightness)*(1.0-fold)*smoothstep(0.0,0.62,r));
+  col+=pigment*striae*0.16;
+  col+=pearl*(0.30*veins+0.4*smoothstep(0.64,0.93,r)*lightness);
+  float cut=1.0-smoothstep(0.005,0.022+min(0.07,fwidth(edge)),edge);
+  col=mix(col,pearl,cut*0.62);
+  col+=gold*line(edge*12.0,0.048)*0.29;
+ } else {
+  col=mix(ink,coral,0.38*diffuse+0.15);
+  col+=gold*(line(leafUV.y*25.0,0.055)*0.27+0.58*pow(1.0-abs(dot(n,rd)),2.0));
  }
- float hatch=line((q.x+q.y*0.44)*35.0,0.08)*(1.0-diffuse);
- col*=1.0-hatch*0.01*detail;
- float fog=1.0-exp(-t*0.011);
- return mix(col,vec3(0.42,0.64,0.61),fog*0.91);
+ // Side walls recede into blue air. The banks catch warm mist along the axis.
+ float axial=exp(-5.5*abs(rd.x-light.x));
+ float mist=smoothstep(3.0,30.0,t)*exp(-abs(rd.y)*5.0);
+ vec3 air=mix(vec3(0.08,0.32,0.36),gold,axial*0.82);
+ col=mix(col,air,0.66*(1.0-exp(-t*0.057)));
+ return col+vec3(0.76,0.43,0.19)*mist*(0.22+axial);
 }
 void main() {
  vec2 uv=(2.0*gl_FragCoord.xy-Resolution)/Resolution.y;
@@ -231,22 +292,14 @@ void main() {
  vec2 leafUV=vec2(0);
  vegetation(ro,rd,t,id,n,leafUV);
  hit=hit||id>3.5;
- vec3 col=environment(rd);
- if(hit){vec3 p=ro+rd*t;col=shade(p,rd,n,t,id,leafUV);}
- else {
-  float end=(190.0-ro.z)/rd.z;
-  vec3 p=ro+rd*end;
-  vec2 disk=(p.xy-vec2(0,R))/R;
-  float r=length(disk),a=atan(disk.y,disk.x);
-  float ribs=line(a*24.0/6.28318,0.014,min(fwidth(a),fwidth(atan(-disk.y,-disk.x)))*24.0/6.28318)+line(r*9.0,0.015);
-  col=mix(vec3(0.65,0.78,0.68),paper,0.45);
-  col=mix(col,ink,clamp(ribs,0.,1.)*0.5);
-  col=mix(col,paper,(1.0-smoothstep(0.20,0.23,r)));
-  float cloud=fbm(disk*12.0+vec2(sin(Phases.w),cos(Phases.w))*0.08);
-  col*=0.85+cloud*0.23;
- }
- float grain=hash(floor(gl_FragCoord.xy))*0.012;
- col+=grain-0.006;
- col*=1.0-0.14*dot(uv,uv)/3.0;
- gl_FragColor=vec4(pow(max(col,vec3(0.0)),vec3(0.88)),1.0);
+ vec2 disk=((ro+rd*end).xy-vec2(0,R))/R;
+ vec3 col;
+ if(hit) col=shade(ro+rd*t,rd,n,t,id,leafUV);
+ else col=windowLight(disk);
+ float radius=length(disk);
+ col+=gold*(0.27*exp(-radius*2.3)+0.12*exp(-abs(disk.y)*12.0-radius));
+ float grain=hash(floor(gl_FragCoord.xy));
+ col+=(grain-0.5)*0.034;
+ col*=1.0-0.30*dot(uv,uv)/3.7;
+ gl_FragColor=vec4(pow(max(col,vec3(0.0)),vec3(1.03)),1.0);
 }

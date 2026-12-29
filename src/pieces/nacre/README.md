@@ -11,7 +11,14 @@ vegetation is rooted on that curved terrain. A bounded terrain trace resolves
 near relief and ribs, backed by an analytic cylinder intersection for distant or
 grazing rays. A grid traversal intersects stems and scallop-clipped paraboloid
 canopies analytically, avoiding a per-leaf distance-marching budget. Contour engraving follows elevation; crosshatching follows
-the surface and its light. Fine veins belong to individual canopy lobes.
+the surface and its light. Each fan uses one scalloped outline for its silhouette and its fine gold rim.
+The veins fold about the centre of each lobe. Four short fans on the submerged
+bank cup upwards, opposite to the droop of the trees.
+
+At the end of the cylinder two sets of arcs interlace on a rose window.
+The spokes, beads and lobes share a twelvefold division. The water picks up the
+colour of that light in broken bands where the ripple normals turn towards it.
+This is a directional highlight, without a second trace of the window or trees.
 
 Motion combines crossed water ripples, slowly swaying foliage and slow camera drift.
 Wave phases use the deep-water relation ω²=g|k|, with wave vectors expressed in
