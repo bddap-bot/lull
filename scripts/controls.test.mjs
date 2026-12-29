@@ -175,7 +175,7 @@ test("every choice is within reach of a thumb", { timeout: 180000 }, async () =>
   for (const box of await page.locator("#controls button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON()))) {
     assert.ok(box.left >= 0 && box.right <= 320 && box.width >= 44 && box.height >= 44, JSON.stringify(box));
   }
-  for (const [key, name] of [["Digit1", "Forest"], ["Digit4", "Nacre"], ["Digit5", "Ember"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
+  for (const [key, name] of [["Digit1", "Forest"], ["Digit4", "Nacre"], ["Digit5", "Ember"], ["Digit6", "Drift"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
     await tapControl(page, page.locator("#controls button", { hasText: name }));
     await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", key);
     assert.deepEqual(await pressed(), [key, "KeyM"]);
@@ -268,14 +268,21 @@ test("an iPhone is told the way to the Home Screen", { timeout: 240000 }, async 
 
 test("WebKit draws every piece", { timeout: 180000 }, async () => {
   const page = await open(await launch(webkit, {}), devices["iPhone 15"]);
+  // The first report precedes loading. The next follows a submitted frame.
+  await page.evaluate(() => {
+    const report = window.galleryChanged;
+    let previous;
+    window.galleryChanged = (index, ...args) => {
+      if (index === previous) window.drawn = index;
+      previous = index;
+      report(index, ...args);
+    };
+  });
   mkdirSync("webkit-frames", { recursive: true });
-  for (const [i, piece] of ["forest", "dice", "ribbons", "nacre", "ember"].entries()) {
+  for (const [i, piece] of ["forest", "dice", "ribbons", "nacre", "ember", "drift"].entries()) {
     await page.keyboard.press(`${i + 1}`);
     await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", `Digit${i + 1}`);
-    await page.evaluate(() => new Promise((done) => {
-      let frames = 0;
-      requestAnimationFrame(function count() { if (++frames === 5) done(); else requestAnimationFrame(count); });
-    }));
+    await page.waitForFunction((index) => window.drawn === index, i);
     const frame = await page.screenshot({ path: `webkit-frames/${piece}.png` });
     const colors = await page.evaluate(async (png) => {
       const image = new Image();
@@ -324,8 +331,10 @@ test("Nacre opens directly, owns its sound, and participates in hourly selection
   await page.keyboard.press("Space");
   await page.waitForFunction(() => activeSources.size > 0);
   assert.ok(await page.evaluate(() => [...activeSources].every((s) => !s.loop && Math.abs(s.buffer.duration - 10) < 0.001)));
+  await page.keyboard.press("6");
+  await page.waitForFunction(() => selection[0] === 5 && activeSources.size === 1 && [...activeSources][0].loop && Math.abs([...activeSources][0].buffer.duration - 72) < 0.001);
   await page.keyboard.press("2");
-  await page.waitForFunction(() => selection[0] === 1 && activeSources.size > 0 && [...activeSources].every((s) => s.loop), null, { timeout: 3000, polling: 50 });
+  await page.waitForFunction(() => selection[0] === 1 && activeSources.size === 1 && [...activeSources][0].loop && Math.abs([...activeSources][0].buffer.duration - 96) < 0.001, null, { timeout: 3000, polling: 50 });
   await page.keyboard.press("4");
   await page.waitForFunction(() => selection[0] === 3 && activeSources.size > 0 && [...activeSources].every((s) => !s.loop));
   await page.keyboard.press("m");
@@ -334,7 +343,7 @@ test("Nacre opens directly, owns its sound, and participates in hourly selection
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => selection), [3, 0, 2]);
   await page.keyboard.press("s");
-  for (const [seconds, piece] of [[1699999200, 4], [1700002800, 3], [1700006400, 2], [1700017200, 1], [1700020800, 0]]) {
+  for (const [seconds, piece] of [[1700006400, 1], [1700010000, 5], [1700013600, 4], [1700017200, 3], [1700020800, 2], [1700024400, 0]]) {
     await page.evaluate((seconds) => { wall = seconds * 1000; }, seconds);
     await page.waitForFunction((piece) => selection[0] === piece && selection[1] === 1, piece);
     assert.equal(await page.evaluate(() => activeSources.size), 0);
