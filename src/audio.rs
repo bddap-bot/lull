@@ -51,11 +51,13 @@ pub async fn load_sound_from_bytes(wav: &[u8]) -> Result<Sound, ()> {
     }
     let seconds = (wav.len() - 44) as f64 / bytes_per_second as f64;
     let buffer = DEVICE.with(|device| quad_snd::Sound::load(device, wav));
+    // Held from here on, so that whoever stops waiting for it gives it back.
+    let sample = Sample { buffer, seconds };
     #[cfg(target_arch = "wasm32")]
-    while !buffer.is_loaded() {
+    while !sample.buffer.is_loaded() {
         macroquad::prelude::next_frame().await;
     }
-    Ok(Arc::new(Sample { buffer, seconds }))
+    Ok(Arc::new(sample))
 }
 
 pub fn play_sound(sound: &Sound, mut params: PlaySoundParams) {

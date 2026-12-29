@@ -7,14 +7,14 @@ use macroquad::experimental::coroutines::start_coroutine;
 use macroquad::prelude::next_frame;
 use std::sync::{Arc, Mutex};
 
-type Made<V> = Arc<Mutex<Vec<(V, Sound)>>>;
+/// Each with how far it has come in, if it goes round.
+type Made<V> = Arc<Mutex<Vec<(V, Sound, f32)>>>;
 
 /// Plays a piece's voices, each once it is made.
 pub struct Soundscape<V> {
     voices: Vec<V>,
     made: Option<Made<V>>,
     rate: u32,
-    level: f32,
 }
 
 impl<V: Voiced> Soundscape<V> {
@@ -23,22 +23,18 @@ impl<V: Voiced> Soundscape<V> {
             voices: voices.collect(),
             made: None,
             rate,
-            level: 0.,
         }
     }
 
     pub fn hush(&mut self) {
-        self.level = 0.;
-        for (voice, sound) in self
-            .made
-            .iter()
-            .flat_map(|made| made.lock().unwrap().clone())
-        {
+        let Some(made) = &self.made else { return };
+        for (voice, sound, level) in made.lock().unwrap().iter_mut() {
             if voice.goes_round() {
                 // A browser keeps a loop it was told to stop.
-                set_sound_volume(&sound, 0.);
+                *level = 0.;
+                set_sound_volume(sound, 0.);
             } else {
-                stop_sound(&sound);
+                stop_sound(sound);
             }
         }
     }
@@ -51,13 +47,15 @@ impl<V: Voiced> Soundscape<V> {
             start_coroutine(make(rate, voices.clone(), made.clone()));
             made
         });
-        let made = made.lock().unwrap();
-        self.level = (self.level + dt / 4.).min(1.);
-        for (voice, sound) in made.iter().filter(|(voice, _)| voice.goes_round()) {
-            set_sound_volume(sound, self.level * loudness(*voice));
+        let mut made = made.lock().unwrap();
+        // A clock set back makes a frame of less than no time.
+        let dt = dt.clamp(0., 0.1);
+        for (voice, sound, level) in made.iter_mut().filter(|made| made.0.goes_round()) {
+            *level = (*level + dt / 4.).min(1.);
+            set_sound_volume(sound, *level * loudness(*voice));
         }
         for cue in cues {
-            if let Some((_, sound)) = made.iter().find(|(voice, _)| *voice == cue.voice) {
+            if let Some((_, sound, _)) = made.iter().find(|made| made.0 == cue.voice) {
                 let (looped, volume) = (false, cue.volume);
                 play_sound(sound, PlaySoundParams { looped, volume });
             }
@@ -74,7 +72,7 @@ async fn make<V: Voiced>(rate: u32, voices: Vec<V>, made: Made<V>) {
                 let (looped, volume) = (true, 0.);
                 play_sound(&sound, PlaySoundParams { looped, volume });
             }
-            made.lock().unwrap().push((voice, sound));
+            made.lock().unwrap().push((voice, sound, 0.));
         }
         next_frame().await;
     }
