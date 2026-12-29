@@ -43,7 +43,6 @@ struct Easel {
     ground: Canvas,
     air: Canvas,
     motif: Canvas,
-    incident: Option<Canvas>,
     guide: Canvas,
     /// The motif blurred, for brushes too broad to see its details.
     soft: Canvas,
@@ -66,7 +65,6 @@ impl Easel {
                 true,
             ),
             air: canvas(half, FilterMode::Linear),
-            incident: None,
             motif: canvas(half, FilterMode::Linear),
             guide: canvas(half * 2, FilterMode::Linear),
             soft: canvas(half * 4, FilterMode::Linear),
@@ -101,7 +99,6 @@ pub struct Ember {
     trees: Program,
     air: Program,
     water: Program,
-    incident: Program,
     guide: Program,
     soft: Program,
     stroke: Program,
@@ -415,13 +412,8 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
             }),
             air: over(
                 &with(include_str!("air.frag")),
-                &[&VIEW[..], &[("Halo", UniformType::Float1)]].concat(),
-                &["Ground", "Smoke", "Grain"],
-            ),
-            incident: over(
-                &with(concat!("#define INCIDENT\n", include_str!("water.frag"))),
                 &VIEW,
-                &["Ground", "Air", "Palette", "Grain"],
+                &["Ground", "Smoke", "Grain"],
             ),
             water: over(
                 &with(include_str!("water.frag")),
@@ -450,7 +442,7 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
             finish: over(
                 &alone(include_str!("finish.frag")),
                 &[("Texel", UniformType::Float2), ("HDR", UniformType::Float1)],
-                &["Painting", "Incident"],
+                &["Painting"],
             ),
             easel: None,
             strewn: Strewn::default(),
@@ -555,7 +547,7 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
         let hdr = false;
         let aspect = size.0 as f32 / size.1 as f32;
         let view = self.view(aspect);
-        let easel = self.easel.as_mut().unwrap();
+        let easel = self.easel.as_ref().unwrap();
 
         easel.ground.begin(Some([0., 0., 0., 1.]));
         for mesh in &self.land {
@@ -568,8 +560,7 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
 
         easel.air.begin(None);
         let seen = [easel.ground.texture, self.smoke_texture, self.grain];
-        let sky: [f32; VIEW_FLOATS + 1] = uniforms(&[&view, &[if hdr { 0.52 } else { 1. }]]);
-        self.air.draw(&self.square, &seen, &sky, 1);
+        self.air.draw(&self.square, &seen, &view, 1);
         gpu::end();
 
         easel.motif.begin(None);
@@ -589,19 +580,6 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
         self.flakes.place(&flakes);
         self.spark.draw(&self.flakes, &[], &view, SPARKS);
         gpu::end();
-
-        let light = if hdr {
-            let incident = easel
-                .incident
-                .get_or_insert_with(|| Canvas::new(easel.motif.size, FilterMode::Linear, false));
-            incident.begin(None);
-            self.incident.draw(&self.square, &seen, &view, 1);
-            self.spark.draw(&self.flakes, &[], &view, SPARKS);
-            gpu::end();
-            incident.texture
-        } else {
-            easel.motif.texture
-        };
 
         easel.guide.begin(None);
         let (w, h) = easel.guide.size;
@@ -665,7 +643,7 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
         gpu::begin_screen();
         let texel = [1. / size.0 as f32, 1. / size.1 as f32, f32::from(hdr)];
         self.finish
-            .draw(&self.square, &[easel.painting.texture, light], &texel, 1);
+            .draw(&self.square, &[easel.painting.texture], &texel, 1);
         gpu::end();
     }
 }

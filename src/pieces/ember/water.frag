@@ -71,10 +71,6 @@ void main() {
   vec2 d=vec2(dot(across,Right),dot(across,Up));
   along=fract(atan(d.y,d.x)/3.14159265+1.0+slope.x*0.35);
  }
-#ifdef INCIDENT
- // Keep two units of scene light in an eight-bit target, before the palette and shoulder.
- gl_FragColor=vec4(sqrt(color*0.5),along);
-#else
  color*=2.6;
  vec3 shown=pow(1.0-exp(-color),vec3(1.0/2.2));
  shown=mix(shown,shown*shown*(3.0-2.0*shown),0.55);
@@ -82,5 +78,4 @@ void main() {
  float value=dot(shown,vec3(0.3,0.55,0.15));
  shown=mix(shown*vec3(0.90,1.03,1.04),shown,smoothstep(0.05,0.45,value));
  gl_FragColor=vec4(mixed(shown),along);
-#endif
 }
