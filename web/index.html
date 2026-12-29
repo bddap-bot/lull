@@ -78,12 +78,18 @@ function outputRange(ember){
   if(want===extended)return Number(extended);
   try{
     if(rejected || !('drawingBufferColorSpace' in gl) || typeof gl.canvas.configureHighDynamicRange!=='function')return 0;
+    if(want && (!gl.drawingBufferStorage || !gl.getExtension('OES_texture_half_float') ||
+                !gl.getExtension('EXT_color_buffer_half_float')))return 0;
     gl.drawingBufferColorSpace=want?'rec2100-pq':'srgb';
     if(want && gl.drawingBufferColorSpace!=='rec2100-pq')throw new Error('PQ unavailable');
+    // WebGL 1 has no named RGBA16F or RGBA8 constants.
+    gl.drawingBufferStorage(want?0x881a:0x8058,gl.canvas.width,gl.canvas.height);
+    if(want && gl.getParameter(gl.RED_BITS)!==16)throw new Error('Half float unavailable');
     gl.canvas.configureHighDynamicRange({mode:want?'extended':'standard'});
     extended=want;
   }catch{
     gl.drawingBufferColorSpace='srgb';
+    gl.drawingBufferStorage?.(0x8058,gl.canvas.width,gl.canvas.height);
     extended=false;
     rejected=true;
   }

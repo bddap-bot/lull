@@ -11,10 +11,9 @@ vec3 pq(vec3 nits) {
 vec3 illuminate(vec3 paint) {
  // Linear sRGB to BT.2020. The paint stays near diffuse white (203 cd/m²).
  mat3 wide=mat3(0.6274,0.0691,0.0164, 0.3293,0.9195,0.0880, 0.0433,0.0114,0.8956);
- vec3 linear=pow(clamp(paint,0.0,1.0),vec3(2.2));
- vec3 paper=wide*linear*mix(0.82,1.0,smoothstep(0.06,0.55,paint.g));
- float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(0.06711,0.00584))));
- return min(pq(203.0*paper)+(noise-0.5)/255.0,pq(vec3(203.0)));
+ vec3 rgb=clamp(paint,0.0,1.0);
+ vec3 linear=mix(rgb/12.92,pow((rgb+0.055)/1.055,vec3(2.4)),step(0.04045,rgb));
+ return pq(203.0*(wide*linear));
 }
 void main() {
  vec2 e=Texel*0.5;
