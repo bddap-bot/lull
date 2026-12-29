@@ -4,6 +4,8 @@ pub mod ember;
 pub mod forest;
 pub mod nacre;
 pub mod ribbons;
+mod soundscape;
+pub mod vale;
 
 use std::{future::Future, pin::Pin};
 
@@ -59,6 +61,10 @@ pub const CATALOG: &[Entry] = &[
     Entry {
         preload: false,
         ..Entry::new::<drift::Drift>("Drift", "DRIFT · ABOVE THE FOG")
+    },
+    Entry {
+        preload: false,
+        ..Entry::new::<vale::Vale>("Vale", "VALE · OPEN RING")
     },
 ];
 

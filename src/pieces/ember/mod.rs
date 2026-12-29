@@ -1,4 +1,6 @@
+use super::soundscape::Soundscape;
 use crate::gpu::{self, uniforms, Canvas, Mesh, Program, Shader};
+use lull::ember_audio::{loudness, voices, Score, Voice};
 use lull::ember_state::{
     self as state, blaze, ground, turned, Smoke, Sparks, Strewn, CELLS, FIRE, FLAMES, LENGTH,
     RADIUS, SPARKS, STAGES, STEPS,
@@ -6,8 +8,6 @@ use lull::ember_state::{
 use macroquad::miniquad::*;
 use macroquad::prelude::{screen_dpi_scale, screen_height, screen_width, vec3, Vec3};
 use std::f32::consts::PI;
-
-mod sound;
 
 /// Seconds the smoke has had to climb before anyone looks.
 const LIT_FOR: f64 = 420.;
@@ -108,7 +108,8 @@ pub struct Ember {
     easel: Option<Easel>,
     strewn: Strewn,
     owed: [f64; BRUSHES.len()],
-    sound: sound::Soundscape,
+    score: Score,
+    sound: Soundscape<Voice>,
 }
 
 fn land() -> Vec<Mesh> {
@@ -356,7 +357,7 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
             ),
             grain: texture(
                 (256, 256),
-                &state::grain(),
+                &lull::noise::grain(),
                 FilterMode::Linear,
                 TextureWrap::Repeat,
             ),
@@ -446,7 +447,8 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
             easel: None,
             strewn: Strewn::default(),
             owed: [0.; BRUSHES.len()],
-            sound: sound::Soundscape::new(sound_rate, seed),
+            score: Score::new(seed),
+            sound: Soundscape::new(sound_rate, voices()),
         }
     }
 
@@ -515,7 +517,13 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
     pub fn draw(&mut self, dt: f32, heard: bool) {
         let dt = dt.clamp(0., 0.1) as f64;
         self.seconds += dt;
-        if let Some(strength) = self.sound.play(self.seconds, dt as f32, heard) {
+        let seconds = self.seconds;
+        let (leap, cues) = self.score.advance(seconds, blaze(seconds));
+        if heard {
+            self.sound
+                .play(dt as f32, |voice| loudness(voice, seconds), cues);
+        }
+        if let Some(strength) = leap {
             self.sparks.leap(strength);
         }
         self.burn();

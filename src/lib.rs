@@ -1,6 +1,7 @@
 pub mod noise;
 mod rest;
 mod synth;
+pub mod voice;
 mod wav;
 pub use wav::wav;
 
@@ -24,6 +25,11 @@ pub mod nacre_state;
 pub mod ember_audio;
 #[path = "pieces/ember/state.rs"]
 pub mod ember_state;
+
+#[path = "pieces/vale/audio.rs"]
+pub mod vale_audio;
+#[path = "pieces/vale/state.rs"]
+pub mod vale_state;
 
 /// Every so many hours as there are pieces, each comes once, in an order of that round's own.
 pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {

@@ -175,7 +175,7 @@ test("every choice is within reach of a thumb", { timeout: 180000 }, async () =>
   for (const box of await page.locator("#controls button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON()))) {
     assert.ok(box.left >= 0 && box.right <= 320 && box.width >= 44 && box.height >= 44, JSON.stringify(box));
   }
-  for (const [key, name] of [["Digit1", "Forest"], ["Digit4", "Nacre"], ["Digit5", "Ember"], ["Digit6", "Drift"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
+  for (const [key, name] of [["Digit1", "Forest"], ["Digit4", "Nacre"], ["Digit5", "Ember"], ["Digit6", "Drift"], ["Digit7", "Vale"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
     await tapControl(page, page.locator("#controls button", { hasText: name }));
     await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", key);
     assert.deepEqual(await pressed(), [key, "KeyM"]);
@@ -344,7 +344,8 @@ test("Nacre opens directly, owns its sound, and participates in hourly selection
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => selection), [3, 0, 2]);
   await page.keyboard.press("s");
-  for (const [seconds, piece] of [[1700006400, 1], [1700010000, 5], [1700013600, 4], [1700017200, 3], [1700020800, 2], [1700024400, 0]]) {
+  // The forest comes last: it keeps its loops going in silence.
+  for (const [seconds, piece] of [[1699999200, 4], [1700002800, 2], [1700006400, 1], [1700010000, 6], [1700017200, 5], [1700038800, 3], [1700060400, 0]]) {
     await page.evaluate((seconds) => { wall = seconds * 1000; }, seconds);
     await page.waitForFunction((piece) => selection[0] === piece && selection[1] === 1, piece);
     assert.equal(await page.evaluate(() => activeSources.size), 0);

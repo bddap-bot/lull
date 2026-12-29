@@ -123,7 +123,8 @@ under `src/pieces/dice/`.
 A piece that renders in several passes, as Ember does, uses `gpu.rs`: canvases with their own
 depth, instanced meshes and programs over Miniquad, within WebGL 1: one
 color target of eight bits a channel, and no depth textures. Ember's strokes look up their colors
-in the vertex shader, which WebGL 1 leaves optional but browsers' graphics cards offer. `slowly.rs` and `rest.rs`
+in the vertex shader, which WebGL 1 leaves optional but browsers' graphics cards offer. Vale develops
+a still picture over many frames, as many squares a frame as leave the frame its time, and lays what moves over it. `slowly.rs` and `rest.rs`
 spread long work, such as making sounds, over frames.
 
 ## Screensaver integration

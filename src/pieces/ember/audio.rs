@@ -3,6 +3,7 @@
 use crate::ember_state::{angular_speed, blaze, FIRE, RADIUS};
 use crate::rest::rest;
 use crate::synth::{ears, ease, Band, Random};
+use crate::voice::{Cue, Voiced};
 use std::f32::consts::{PI, TAU};
 
 type Frame = [f32; 2];
@@ -44,12 +45,6 @@ pub enum Voice {
     Chord(usize),
 }
 
-impl Voice {
-    pub fn goes_round(self) -> bool {
-        matches!(self, Voice::Roar | Voice::Sizzle)
-    }
-}
-
 pub fn voices() -> impl Iterator<Item = Voice> {
     [Voice::Roar, Voice::Sizzle]
         .into_iter()
@@ -70,12 +65,16 @@ const HARMONY: [[i32; 4]; CHORDS] = [
 /// Seconds a chord sounds, longer than the sixth of a turn, so that it overlaps the next.
 pub const CHORD: f32 = 15.;
 
-impl Voice {
-    /// Makes it as a WAV file, resting often.
-    pub async fn sound(self, rate: u32) -> Vec<u8> {
+impl Voiced for Voice {
+    fn goes_round(self) -> bool {
+        matches!(self, Voice::Roar | Voice::Sizzle)
+    }
+    async fn sound(self, rate: u32) -> Vec<u8> {
         crate::wav(&self.frames(rate as f32).await, rate)
     }
+}
 
+impl Voice {
     async fn frames(self, rate: f32) -> Vec<Frame> {
         match self {
             Voice::Roar | Voice::Sizzle => {
@@ -292,13 +291,6 @@ impl Voice {
     }
 }
 
-/// Something heard now.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Cue {
-    pub voice: Voice,
-    pub volume: f32,
-}
-
 /// What happens when: cracks leap from the fire at random, oftener the harder it burns.
 pub struct Score {
     random: Random,
@@ -306,7 +298,7 @@ pub struct Score {
     lap: f64,
     chord: Option<i64>,
     /// Cracks on their way here.
-    coming: Vec<(f64, Cue)>,
+    coming: Vec<(f64, Cue<Voice>)>,
 }
 impl Score {
     pub fn new(seed: u32) -> Self {
@@ -319,7 +311,7 @@ impl Score {
         }
     }
     /// How hard the fire cracked, if it did, and what reaches the boat now.
-    pub fn advance(&mut self, seconds: f64, blaze: f32) -> (Option<f32>, Vec<Cue>) {
+    pub fn advance(&mut self, seconds: f64, blaze: f32) -> (Option<f32>, Vec<Cue<Voice>>) {
         let (mut leap, mut cues) = (None, vec![]);
         if seconds >= self.crack {
             let wait = self.random.range(0.25, 1.).powi(2) * 6.5 / blaze;

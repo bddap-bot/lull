@@ -753,13 +753,6 @@ pub fn bristles() -> Vec<u8> {
     texels
 }
 
-/// Four fields of noise that repeat, for the shaders to look up.
-pub fn grain() -> Vec<u8> {
-    (0..256 * 256 * 4)
-        .map(|i| (hash(i % 1024 + 5000, i / 1024) * 255.) as u8)
-        .collect()
-}
-
 /// Threads of the canvas, over and under: how high each stands.
 pub fn weave() -> Vec<u8> {
     (0..256 * 256)

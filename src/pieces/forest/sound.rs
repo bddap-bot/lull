@@ -76,7 +76,7 @@ impl Soundscape {
         for detail in happening.into_iter().chain(seen) {
             let seed = self.happenings.next_seed();
             self.details.push(start_coroutine(async move {
-                let (file, lasting) = slowly(0.002, detail.sound(seed, rate)).await;
+                let (file, lasting) = slowly(0.12, detail.sound(seed, rate)).await;
                 let Ok(sound) = load_sound_from_bytes(&file).await else {
                     return;
                 };
@@ -108,7 +108,7 @@ impl Soundscape {
 /// Makes the layers one after another and starts each in silence.
 async fn begin(rate: u32, layers: Playing) {
     for (i, layer) in LAYERS.into_iter().enumerate() {
-        let file = slowly(0.004, layer.sound(rate)).await;
+        let file = slowly(0.25, layer.sound(rate)).await;
         if let Ok(sound) = load_sound_from_bytes(&file).await {
             let (looped, volume) = (true, 0.);
             play_sound(&sound, PlaySoundParams { looped, volume });
