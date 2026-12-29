@@ -288,7 +288,13 @@ async fn main() {
             let labels: Vec<String> = CATALOG
                 .iter()
                 .enumerate()
-                .map(|(i, piece)| format!("{}  {}", i + 1, piece.name))
+                .map(|(i, piece)| {
+                    if i < KEYS.len() {
+                        format!("{}  {}", i + 1, piece.name)
+                    } else {
+                        piece.name.to_owned()
+                    }
+                })
                 .collect();
             // Atlas growth must happen before any glyph using the old texture is queued.
             for (text, size) in [

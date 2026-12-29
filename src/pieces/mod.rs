@@ -60,12 +60,17 @@ pub const CATALOG: &[Entry] = &[
 #[cfg(test)]
 mod tests {
     use super::CATALOG;
-    use lull::hourly_piece;
+    use crate::transition::selection;
 
     #[test]
     fn unique_direct_choices() {
+        assert!(!CATALOG.is_empty());
         for (i, entry) in CATALOG.iter().enumerate() {
             assert!(!entry.name.is_empty() && !entry.title.is_empty());
+            assert!(!matches!(
+                entry.name.to_lowercase().as_str(),
+                "clean" | "measure" | "mute" | "screensaver" | "elk-preview"
+            ));
             assert!(!CATALOG[..i]
                 .iter()
                 .any(|other| other.name.to_lowercase() == entry.name.to_lowercase()));
@@ -75,9 +80,7 @@ mod tests {
     fn every_day_shows_every_piece() {
         for day in 0..365 {
             let hours = (day * 24..(day + 1) * 24).map(|h| h * 3600);
-            let shown: Vec<_> = hours
-                .map(|start| hourly_piece(start, CATALOG.len()).unwrap())
-                .collect();
+            let shown: Vec<_> = hours.map(|start| selection(start as f64, None).0).collect();
             assert!((0..CATALOG.len()).all(|piece| shown.contains(&piece)));
         }
     }
