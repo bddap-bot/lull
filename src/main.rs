@@ -7,14 +7,20 @@ mod pieces;
 mod slowly;
 mod transition;
 use macroquad::prelude::*;
-use pieces::CATALOG;
+use pieces::{listed, CATALOG};
 
 #[cfg(target_arch = "wasm32")]
 extern "C" {
     fn hdr_output() -> i32;
     fn epoch_seconds() -> f64;
     fn screensaver_page() -> i32;
-    fn register_place(name: *const u8, len: usize, title: *const u8, title_len: usize) -> i32;
+    fn register_place(
+        name: *const u8,
+        len: usize,
+        title: *const u8,
+        title_len: usize,
+        listed: i32,
+    ) -> i32;
     fn take_pick() -> i32;
     fn sound_seconds() -> f64;
     fn sound_rate() -> f64;
@@ -68,7 +74,17 @@ fn initial_choice() -> Option<usize> {
     let mut choice = None;
     for (i, entry) in CATALOG.iter().enumerate() {
         let (name, title) = (entry.name, entry.title);
-        if unsafe { register_place(name.as_ptr(), name.len(), title.as_ptr(), title.len()) } != 0 {
+        let listed = entry.listed as i32;
+        if unsafe {
+            register_place(
+                name.as_ptr(),
+                name.len(),
+                title.as_ptr(),
+                title.len(),
+                listed,
+            )
+        } != 0
+        {
             choice = Some(i);
         }
     }
@@ -229,7 +245,7 @@ async fn main() {
         let pick = unsafe { take_pick() } as usize;
         #[cfg(not(target_arch = "wasm32"))]
         let pick = usize::MAX;
-        for i in 0..CATALOG.len() {
+        for i in 0..listed() {
             let clicked = !clean && pointer.is_some_and(|p| picker_rect(i).contains(p));
             if KEYS.get(i).is_some_and(|key| is_key_pressed(*key)) || clicked || pick == i {
                 shuffle = false;
@@ -286,7 +302,7 @@ async fn main() {
             let status = format!("{mode}   {audio}");
             let font_size = (screen_width() / 34.0).clamp(10.0, 18.0);
             let title = CATALOG[selected].title;
-            let labels: Vec<String> = CATALOG
+            let labels: Vec<String> = CATALOG[..listed()]
                 .iter()
                 .enumerate()
                 .map(|(i, piece)| {

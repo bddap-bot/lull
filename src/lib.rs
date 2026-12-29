@@ -31,6 +31,9 @@ pub mod vale_audio;
 #[path = "pieces/vale/state.rs"]
 pub mod vale_state;
 
+#[path = "pieces/loam/state.rs"]
+pub mod loam_state;
+
 /// Every so many hours as there are pieces, each comes once, in an order of that round's own.
 pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {
     if count == 0 {

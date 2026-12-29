@@ -7,11 +7,11 @@ function takePick() {
   return pick;
 }
 
-function registerPlace(namePtr, nameLen, titlePtr, titleLen) {
+function registerPlace(namePtr, nameLen, titlePtr, titleLen, listed) {
   const decoder = new TextDecoder();
   const name = decoder.decode(getArray(namePtr, Uint8Array, nameLen));
   const title = decoder.decode(getArray(titlePtr, Uint8Array, titleLen));
-  window.addPlace?.(name, title);
+  if (listed) window.addPlace?.(name, title);
   return Number(name.toLowerCase() === direct);
 }
 
