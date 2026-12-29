@@ -7,7 +7,8 @@ description = "Quiet procedural audiovisual landscapes"
 repository = "https://github.com/bddap-bot/lull"
 
 [dependencies]
-macroquad = { version = "=0.4.14", features = ["audio"] }
+macroquad = "=0.4.14"
+quad-snd = "0.2.8"
 
 [profile.release]
 lto = true

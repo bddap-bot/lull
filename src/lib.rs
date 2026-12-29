@@ -59,6 +59,18 @@ pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {
     }
     let hour = epoch_seconds / 3600;
     let (round, turn) = (hour / count as u64, (hour % count as u64) as usize);
+    if count == 2 {
+        return Some(turn);
+    }
+    let mut order = deal(round, count);
+    // The last card is untouched by this correction, so only one previous deal is needed.
+    if count > 2 && round > 0 && turn < 2 && order[0] == deal(round - 1, count)[count - 1] {
+        order[..2].reverse();
+    }
+    Some(order[turn])
+}
+
+fn deal(round: u64, count: usize) -> Vec<usize> {
     let mut order: Vec<usize> = (0..count).collect();
     let mut state = round;
     for i in (1..count).rev() {
@@ -68,7 +80,7 @@ pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {
         x = (x ^ (x >> 27)).wrapping_mul(0x94d049bb133111eb);
         order.swap(i, ((x ^ (x >> 31)) % (i as u64 + 1)) as usize);
     }
-    Some(order[turn])
+    order
 }
 
 #[cfg(test)]
@@ -97,6 +109,16 @@ mod tests {
         );
         assert_eq!(hourly_piece(u64::MAX, 1), Some(0));
     }
+    #[test]
+    fn adjacent_rounds_never_repeat_a_place() {
+        for count in 2..=9 {
+            for hour in 1..1000 {
+                let at = hour * 3600;
+                assert_ne!(hourly_piece(at - 1, count), hourly_piece(at, count));
+            }
+        }
+    }
+
     #[test]
     fn every_day_shows_every_piece() {
         for day in 0..365 {

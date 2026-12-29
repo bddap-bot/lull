@@ -1,13 +1,13 @@
+mod audio;
 mod geometry;
 mod gpu;
 #[cfg(target_os = "linux")]
 mod metrics;
 mod pieces;
 mod slowly;
-use macroquad::{
-    audio::{load_sound_from_bytes, play_sound, stop_sound, PlaySoundParams},
-    prelude::*,
-};
+mod transition;
+use audio::{load_sound_from_bytes, play_sound, stop_sound, PlaySoundParams};
+use macroquad::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
 extern "C" {
@@ -58,16 +58,19 @@ const KEYS: [KeyCode; lull::PIECES.len()] = [
     KeyCode::Key5,
 ];
 fn epoch() -> u64 {
+    wall_time() as u64
+}
+fn wall_time() -> f64 {
     #[cfg(target_arch = "wasm32")]
     {
-        unsafe { epoch_seconds() as u64 }
+        unsafe { epoch_seconds() }
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
-            .as_secs()
+            .as_secs_f64()
     }
 }
 fn screensaver() -> bool {
@@ -120,6 +123,7 @@ async fn main() {
             );
         }
     }
+    audio::init();
     let mut forest = pieces::forest::Forest::new(device_rate(), epoch() as u32);
     let mut dice = pieces::dice::Dice::new();
     let mut nacre: Option<pieces::nacre::Nacre> = None;
@@ -215,11 +219,7 @@ async fn main() {
             full = !full;
             set_fullscreen(full);
         }
-        let selected = if shuffle {
-            lull::hourly_piece(epoch(), lull::PIECES.len()).unwrap()
-        } else {
-            manual
-        };
+        let (selected, fade) = transition::selection(wall_time(), (!shuffle).then_some(manual));
         #[cfg(target_arch = "wasm32")]
         unsafe {
             gallery_changed(selected as i32, shuffle as i32, sound as i32);
@@ -247,6 +247,9 @@ async fn main() {
                     }
                 }
             }
+        }
+        audio::fade(fade.gain());
+        if active != requested {
             if requested.map(|i| lull::PIECES[i]) == Some(lull::Piece::Dice) {
                 if let Some(sound) = &dice_sound {
                     play_sound(
@@ -278,6 +281,7 @@ async fn main() {
                 ribbons.draw(get_frame_time(), heard);
             }
         }
+        fade.draw();
         if !clean {
             let mode = if shuffle {
                 "UTC hourly shuffle"
@@ -316,7 +320,7 @@ async fn main() {
             ] {
                 measure_text(text, None, size, 1.);
             }
-            let pale = lull::PIECES[selected] == lull::Piece::Ribbons;
+            let pale = lull::PIECES[selected] == lull::Piece::Ribbons && fade.gain() > 0.4;
             let ink = |light| {
                 if pale {
                     Color::new(0.06, 0.10, 0.15, 0.9)

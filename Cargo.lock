@@ -208,6 +208,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "macroquad",
+ "quad-snd",
 ]
 
 [[package]]
@@ -222,7 +223,6 @@ dependencies = [
  "macroquad_macro",
  "miniquad",
  "quad-rand",
- "quad-snd",
 ]
 
 [[package]]

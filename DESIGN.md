@@ -106,14 +106,18 @@ and stays silent while a browser holds the sound's clock.
 ## Selection and scheduling
 
 Manual mode pins a catalog entry. Shuffle mode divides `floor(UTC seconds / 3600)`
-into rounds as long as the catalog and shuffles each with fixed 64-bit operations. Selection is recomputed every frame, so a resumed
+into rounds as long as the catalog and shuffles each with fixed 64-bit operations.
+If a round would repeat the last piece, its first two entries trade places. A pair
+alternates. Selection is recomputed every frame, so a resumed
 browser catches up immediately. Clock synchronization is the operating system's
 responsibility. Manual selection uses keys or the
 on-screen buttons. On the web those are HTML laid over the canvas (`web/controls.js`), since a
 browser goes full screen only from its own click event; every button but full screen sends the canvas the
 matching key press, and Rust reports back what is chosen and heard. A selection change silences the previous piece before starting
-the selected piece's sound; mute persists through hourly changes. Visual and audio
-crossfades remain future work. Dice owns its simulation, shader, and synthesis
+the selected piece's sound; mute persists through hourly changes. During shuffle, picture and sound
+fade together over the last four seconds of each hour. The new picture and sound emerge
+over six seconds as the blue glow passes. The gallery keeps each playback handle
+so overlapping notes retain their relative levels. Manual selection skips the fade. Dice owns its simulation, shader, and synthesis
 under `src/pieces/dice/`.
 
 A piece that renders in several passes, as Ember does, uses `gpu.rs`: canvases with their own

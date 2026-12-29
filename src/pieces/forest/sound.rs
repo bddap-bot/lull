@@ -1,9 +1,7 @@
 //! Plays the forest's soundscape, which follows the wind that moves the picture.
+use crate::audio::{load_sound_from_bytes, play_sound, set_sound_volume, PlaySoundParams, Sound};
 use crate::slowly::slowly;
 use lull::forest_audio::{Detail, Happenings, LAYERS};
-use macroquad::audio::{
-    load_sound_from_bytes, play_sound, set_sound_volume, PlaySoundParams, Sound,
-};
 use macroquad::experimental::coroutines::{start_coroutine, stop_coroutine, Coroutine};
 use macroquad::prelude::{get_frame_time, next_frame};
 use std::future::Future;

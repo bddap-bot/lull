@@ -1,9 +1,9 @@
+use crate::audio::{
+    load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
+};
 use crate::slowly::slowly;
 use lull::ember_audio::{delay, voices, Score, Voice};
 use lull::ember_state::blaze;
-use macroquad::audio::{
-    load_sound_from_bytes, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
-};
 use macroquad::experimental::coroutines::start_coroutine;
 use macroquad::prelude::next_frame;
 use std::sync::{Arc, Mutex};
