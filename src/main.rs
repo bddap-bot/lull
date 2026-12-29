@@ -11,6 +11,7 @@ use pieces::CATALOG;
 
 #[cfg(target_arch = "wasm32")]
 extern "C" {
+    fn hdr_output() -> i32;
     fn epoch_seconds() -> f64;
     fn screensaver_page() -> i32;
     fn register_place(name: *const u8, len: usize, title: *const u8, title_len: usize) -> i32;

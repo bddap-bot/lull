@@ -1,4 +1,5 @@
 varying vec2 At;
+uniform float Halo;
 uniform sampler2D Ground;
 uniform sampler2D Smoke;
 // Where the moon stands in the window.
@@ -44,7 +45,7 @@ vec4 window(vec3 rd,out float along) {
  color+=vec3(0.75,0.88,1.0)*star*here.w*here.w*0.55;
  vec3 disc=moon(p);
  color=disc.x>0.0?disc*1.9:color;
- color+=MOON*(0.36*exp(-off*0.95)+0.05*exp(-off*0.22))*step(1.0,off);
+ color+=MOON*Halo*(0.36*exp(-off*0.95)+0.05*exp(-off*0.22))*step(1.0,off);
  // Bars and hub of the frame.
  float a=atan(w.y,w.x)/1.04719755+0.25;
  float bar=abs(fract(a)-0.5)*1.04719755*r;
@@ -104,10 +105,10 @@ void main() {
  // Glow of the lit air around the window and round the fire.
  vec3 centre=normalize(vec3(0,R,LENGTH)-Eye);
  float offWindow=acos(clamp(dot(rd,centre),-1.0,1.0));
- color+=MOON*0.030*exp(-offWindow*7.0)*smoothstep(400.0,2600.0,dist);
+ color+=MOON*Halo*0.030*exp(-offWindow*7.0)*smoothstep(400.0,2600.0,dist);
  vec3 toFire=FIRE-Eye;
  float offFire=acos(clamp(dot(rd,normalize(toFire)),-1.0,1.0));
- color+=EMBER*(Blaze*0.10*exp(-offFire*13.0)+0.030*exp(-offFire*3.6))*smoothstep(150.0,700.0,dist);
+ color+=EMBER*Halo*(Blaze*0.10*exp(-offFire*13.0)+0.030*exp(-offFire*3.6))*smoothstep(150.0,700.0,dist);
  // The fire.
  float tf=(FIRE.z-Eye.z)/rd.z,cover=0.0;
  vec3 burning=vec3(0);
