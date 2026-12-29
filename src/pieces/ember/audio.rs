@@ -2,7 +2,7 @@
 //! ground overhead, water under the boat, and a slow chord for each sixth of a turn.
 use crate::ember_state::{angular_speed, blaze, FIRE, RADIUS};
 use crate::rest::rest;
-use crate::synth::{ears, ease, Band, Random};
+use crate::synth::{ears, ease, meet, rounded, Band, Random};
 use crate::voice::{Cue, Voiced};
 use std::f32::consts::{PI, TAU};
 
@@ -20,11 +20,8 @@ pub fn return_delay() -> f64 {
     (2. * up.hypot(half) / SOUND) as f64
 }
 
-/// Leaves quiet as it is and holds a snap under a ceiling.
-fn rounded(x: f32) -> f32 {
-    const CEILING: f32 = 0.6;
-    CEILING * (x / CEILING).tanh()
-}
+/// What a snap is held under.
+const CEILING: f32 = 0.6;
 
 pub const LOOP: f32 = 17.;
 pub const CHORDS: usize = 6;
@@ -102,18 +99,11 @@ impl Voice {
                             }
                             tick[k] *= 1. - 900. / rate;
                             let (_, dry) = ticks[k].through(noise * tick[k], 2900., 0.9, rate);
-                            *x = rounded(dry * if k == 0 { 1.9 } else { 1.2 });
+                            *x = rounded(dry * if k == 0 { 1.9 } else { 1.2 }, CEILING);
                         }
                     }
                 }
-                // The end runs on into the beginning.
-                for i in 0..over {
-                    let share = (i as f32 / over as f32 * PI / 2.).sin_cos();
-                    for k in 0..2 {
-                        frames[i][k] = frames[i][k] * share.0 + frames[count + i][k] * share.1;
-                    }
-                }
-                frames.truncate(count);
+                meet(&mut frames, over);
                 frames
             }
             Voice::Crack(which) | Voice::Echo(which) => {
@@ -156,7 +146,7 @@ impl Voice {
                     }
                 }
                 for x in frames.iter_mut().flatten() {
-                    *x = rounded(*x);
+                    *x = rounded(*x, CEILING);
                 }
                 if far {
                     // The curve of the ground gathers it again from everywhere at nearly one time.

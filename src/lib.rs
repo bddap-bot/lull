@@ -3,7 +3,7 @@ mod rest;
 mod synth;
 pub mod voice;
 mod wav;
-pub use wav::wav;
+pub use wav::{wav, wav_slowly};
 
 #[path = "pieces/forest_audio.rs"]
 pub mod forest_audio;
@@ -31,6 +31,8 @@ pub mod vale_audio;
 #[path = "pieces/vale/state.rs"]
 pub mod vale_state;
 
+#[path = "pieces/loam/music/mod.rs"]
+pub mod loam_music;
 #[path = "pieces/loam/state.rs"]
 pub mod loam_state;
 

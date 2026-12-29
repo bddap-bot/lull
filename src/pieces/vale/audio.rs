@@ -1,7 +1,7 @@
 //! What is heard on a hillside over the lake: wind in the open and in the trees, birds answered by
 //! the hills, and a slow chord now and then.
 use crate::rest::rest;
-use crate::synth::{ears, ease, Band, Random};
+use crate::synth::{ears, ease, meet, Band, Random};
 use crate::voice::{Cue, Voiced};
 use std::f32::consts::{PI, TAU};
 
@@ -139,14 +139,7 @@ impl Voice {
                         };
                     }
                 }
-                // The end runs on into the beginning.
-                for i in 0..over {
-                    let share = (i as f32 / over as f32 * PI / 2.).sin_cos();
-                    for k in 0..2 {
-                        frames[i][k] = frames[i][k] * share.0 + frames[count + i][k] * share.1;
-                    }
-                }
-                frames.truncate(count);
+                meet(&mut frames, over);
                 frames
             }
             Voice::Song(which) => {

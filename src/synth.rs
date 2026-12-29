@@ -19,6 +19,10 @@ impl Random {
     pub fn count(&mut self, low: usize, high: usize) -> usize {
         low + (self.share() * (high + 1 - low) as f32) as usize
     }
+    /// One that goes its own way, for noise: how much of it is drawn depends on the device.
+    pub fn fork(&mut self) -> Self {
+        Self::new((self.share() * (1 << 24) as f32) as u32)
+    }
     pub fn noise(&mut self) -> f32 {
         self.range(-1., 1.)
     }
@@ -63,4 +67,21 @@ pub fn ears(aside: f32) -> [f32; 2] {
 pub fn ease(x: f32) -> f32 {
     let x = x.clamp(0., 1.);
     x * x * (3. - 2. * x)
+}
+
+/// Leaves quiet as it is and holds what is loud under a ceiling.
+pub fn rounded(x: f32, ceiling: f32) -> f32 {
+    ceiling * (x / ceiling).tanh()
+}
+
+/// Lays the last `over` frames under the first, so that the end runs on into the beginning.
+pub fn meet(frames: &mut Vec<[f32; 2]>, over: usize) {
+    let count = frames.len() - over;
+    for i in 0..over {
+        let share = (i as f32 / over as f32 * FRAC_PI_2).sin_cos();
+        for k in 0..2 {
+            frames[i][k] = frames[i][k] * share.0 + frames[count + i][k] * share.1;
+        }
+    }
+    frames.truncate(count);
 }
