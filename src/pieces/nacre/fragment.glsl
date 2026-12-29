@@ -12,8 +12,16 @@ const vec3 ink = vec3(0.018, 0.105, 0.14);
 const vec3 jade = vec3(0.12, 0.48, 0.46);
 const vec3 paper = vec3(0.90, 0.83, 0.66);
 const vec3 coral = vec3(0.77, 0.38, 0.28);
-// Looked up, since each GPU rounds a sine its own way and would plant the banks differently.
-float hash(vec2 cell) { return texture2D(Grain,(cell+0.5)/256.0).r; }
+// Whole numbers small enough for a float to hold exactly, so that every GPU plants the same banks.
+// A lookup in Grain would do the same but makes the march eight times as slow.
+float stir(float n) {
+ n=mod(n*(2.0*n+1.0),2048.0);
+ return floor(n/32.0)+mod(n,32.0)*64.0;
+}
+float hash(vec2 cell) {
+ cell=mod(cell,2048.0);
+ return stir(stir(mod(stir(stir(cell.x))+cell.y,2048.0)))/2048.0;
+}
 float noise(vec2 p) {
  vec2 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
  return texture2D(Grain,(i+f+0.5)/256.0).r;
@@ -50,7 +58,10 @@ vec2 roots(float a,float b,float c) {
  float d=sqrt(disc);
  return vec2(-b-d,-b+d)/(2.0*a);
 }
-vec2 plantCenter(vec2 cell) { return (cell+0.5)*0.65+0.035*(vec2(hash(cell+31.0),hash(cell+73.0))-0.5); }
+vec2 plantCenter(vec2 cell) {
+ float aside=hash(cell+31.0);
+ return (cell+0.5)*0.65+0.035*(vec2(aside,stir(aside*2048.0)/2048.0)-0.5);
+}
 void vegetation(vec3 ro,vec3 rd,inout float closest,inout float id,inout vec3 normal,inout vec2 leafUV) {
  vec2 cell=floor(ro.xz/0.65);
  vec2 direction=mix(vec2(-1),vec2(1),step(vec2(0),rd.xz));
