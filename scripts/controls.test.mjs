@@ -40,10 +40,26 @@ const inChromium = () =>
     ],
   });
 
-async function open(browser, device, { url = address, piece = "dice", script, deviceScaleFactor = 1 } = {}) {
+// WebKit's optimizing compiler now and then breaks the forest's trees, which every page builds before it
+// draws: https://github.com/bddap-bot/lull/issues/15. Such a page is opened again. Any other error fails.
+const knownTrap = /^Out of bounds memory access/;
+
+async function open(browser, device, options = {}) {
+  for (let again = 4; ; again--) {
+    const page = await opened(browser, device, options, again > 0);
+    if (page) return page;
+  }
+}
+async function opened(browser, device, { url = address, piece = "dice", script, deviceScaleFactor = 1 }, again) {
   const context = await browser.newContext({ ...device, deviceScaleFactor });
   const page = await context.newPage();
-  page.on("pageerror", (error) => assert.fail(error));
+  let drawn = false;
+  const trapped = new Promise((resolve) => {
+    page.on("pageerror", (error) => {
+      if (!again || drawn || browser.browserType() !== webkit || !knownTrap.test(error.message)) assert.fail(error);
+      resolve(true);
+    });
+  });
   page.on("console", (message) => { if (message.type() === "error" && !message.text().startsWith("Ignored attempt to cancel a touchcancel event with cancelable=false")) assert.fail(message.text()); });
   await page.addInitScript(() => {
     globalThis.galleryChanged = () => { globalThis.playing = true; };
@@ -57,10 +73,17 @@ async function open(browser, device, { url = address, piece = "dice", script, de
   });
   if (script) await page.addInitScript(script);
   await page.goto(`${url}?piece=${piece}`);
-  await page.waitForFunction(() => globalThis.playing || document.getElementById("controls")?.dataset.sound, null, {
+  const draws = page.waitForFunction(() => globalThis.playing || document.getElementById("controls")?.dataset.sound, null, {
     timeout: 90000,
     polling: 100,
   });
+  if (await Promise.race([trapped, draws.then(() => false)])) {
+    draws.catch(() => {});
+    console.log("WebKit's known trap: opening the page again");
+    await context.close();
+    return null;
+  }
+  drawn = true;
   return page;
 }
 const opacity = (page) => page.evaluate(() => getComputedStyle(document.getElementById("controls")).opacity);
