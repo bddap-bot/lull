@@ -1,0 +1,178 @@
+// What a ray has met.
+struct Met {
+ vec3 at,normal,flat_;
+ vec3 color;   // Of light thrown back,
+ vec3 through; // and of light let through.
+ float gloss,rough; // A clear coat over it.
+};
+
+vec3 bump(vec3 n,vec3 g,float by) { g-=n*dot(g,n); return normalize(n-g*by); }
+vec3 slope(vec3 p,float size) {
+ float e=0.08;
+ float h=fractal3(p*size).x;
+ return vec3(fractal3((p+vec3(e/size,0,0))*size).x,fractal3((p+vec3(0,e/size,0))*size).x,fractal3((p+vec3(0,0,e/size))*size).x)/e-h/e;
+}
+
+Met met(vec3 o,vec3 d) {
+ Met m; m.at=o+d*T;
+ vec4 a=fetch(Faces,Face*4.0,FACE_ROWS),b=fetch(Faces,Face*4.0+1.0,FACE_ROWS);
+ vec4 c=fetch(Faces,Face*4.0+2.0,FACE_ROWS),e=fetch(Faces,Face*4.0+3.0,FACE_ROWS);
+ float w=1.0-Bary.x-Bary.y;
+ vec2 on=two(e.x)*w+two(e.y)*Bary.x+two(e.z)*Bary.y;
+ vec3 n=turned(a.w)*w+turned(b.w)*Bary.x+turned(c.w)*Bary.y;
+ vec3 f=cross(b.xyz,c.xyz);
+ float i=Things+Thing*4.0;
+ vec3 x=fetch(Tops,i,TOP_ROWS).xyz,y=fetch(Tops,i+1.0,TOP_ROWS).xyz,z=fetch(Tops,i+2.0,TOP_ROWS).xyz;
+ vec4 kept=fetch(Tops,i+3.0,TOP_ROWS); vec3 seed=vec3(kept.yz,fract(kept.w));
+ vec4 lay=fetch(Nodes,kept.x-1.0,NODE_ROWS); // Where the shape begins, and its measure.
+ vec3 local=lay.xyz+(a.xyz+b.xyz*Bary.x+c.xyz*Bary.y)*lay.w;
+ if(e.w<3.0||floor(e.w)==9.0) seed.xz=fract(seed.xz+vec2(0.37,0.71)*fract(e.w)*2.5);
+ n=normalize(n.x*x+n.y*y+n.z*z); f=normalize(f.x*x+f.y*y+f.z*z);
+ if(dot(f,n)<0.0) f=-f;
+ bool behind=dot(f,d)>0.0;
+ if(behind) { f=-f; n=-n; }
+ if(dot(n,d)>-0.02) n=normalize(n-d*(dot(n,d)+0.02));
+ float s=floor(e.w);
+ vec3 p=m.at;
+ float wet=Weather.z;
+ m.through=vec3(0); m.gloss=0.0; m.rough=0.5; m.color=vec3(0.2);
+ if(s<0.5) { // Soil: crumbs, and what has rotted into it.
+  vec2 g=fractal3(p*1.7),h=fractal3(p*9.0+4.0);
+  vec2 bits=cells(p.xz*7.0);
+  m.color=mix(vec3(0.060,0.040,0.026),vec3(0.125,0.085,0.052),g.x);
+  m.color=mix(m.color,vec3(0.17,0.115,0.065),smoothstep(0.55,0.75,h.y)*0.7);
+  m.color*=0.6+0.8*bits.y;
+  float moss=smoothstep(0.55,0.68,fractal3(p*0.6+20.0).x+0.1*Moss)*step(0.6,n.y)*smoothstep(0.35,0.6,h.y);
+  m.color=mix(m.color,vec3(0.055,0.085,0.018)*(0.6+h.x),moss*0.7);
+  n=bump(n,slope(p,5.0),0.10*1.6);
+  m.gloss=0.35*wet; m.rough=0.45;
+ } else if(s<1.5) { // A fallen leaf: seed.x its color, y how rotten, z a number of its own.
+  float old=seed.y; Blade b=blade(on,seed.z);
+  vec3 fresh=just_fallen(seed.x,b.blot.x);
+  vec3 dead=mix(vec3(0.180,0.105,0.058),vec3(0.31,0.205,0.125),fract(seed.x*7.3));
+  vec3 rotten=mix(vec3(0.090,0.062,0.043),vec3(0.215,0.160,0.112),b.blot.y)*(0.7+0.6*fract(seed.x*5.1));
+  float bad=smoothstep(0.0,1.0,old*1.5+b.blot.x*0.8-0.55);
+  m.color=mix(fresh,dead,smoothstep(0.05,0.45,bad));
+  m.color=mix(m.color,rotten,smoothstep(0.55,1.0,bad));
+  m.color*=0.75+0.5*b.speck.x;
+  m.color=mix(m.color,m.color*0.35,smoothstep(0.62,0.75,b.speck.y)*0.7);
+  veined(b,behind,mix(0.65,0.12,smoothstep(0.1,0.8,old)),m.color,m.through);
+  n=bump(n,slope(vec3(on*vec2(1.0,1.6),seed.z),9.0),0.05);
+  m.gloss=mix(0.5,0.25,old)+0.4*wet; m.rough=mix(0.42,0.22,wet);
+ } else if(s<2.5) { // Moss: on.y is the way up a sprig.
+  float tip=on.y;
+  m.color=mix(vec3(0.030,0.040,0.010),mix(vec3(0.090,0.135,0.022),vec3(0.175,0.195,0.040),seed.x),tip*tip);
+  m.color=mix(m.color,vec3(0.16,0.12,0.05),step(0.86,fract(seed.z*13.7+on.x*3.0))*0.6);
+  m.color*=0.75+0.5*Moss;
+  m.through=m.color*vec3(0.9,1.0,0.5);
+  m.gloss=0.35*wet; m.rough=0.35;
+ } else if(s<3.5) { // Bark.
+  vec3 q=local*vec3(1,0.35,1);
+  vec2 g=fractal3(q*2.2),h=fractal3(local*vec3(9,3,9)),k=fractal3(local*vec3(23,9,23));
+  float crack=smoothstep(0.42,0.62,1.0-abs(2.0*g.x-1.0));
+  m.color=mix(vec3(0.17,0.145,0.115),vec3(0.040,0.032,0.026),crack)*(0.35+0.7*h.x+0.6*k.x);
+  float lichen=smoothstep(0.57,0.64,fractal3(local*3.1+31.0).y+0.12*(h.y-0.5)+0.35*(noise3(local*0.6).x-0.62));
+  m.color=mix(m.color,vec3(0.21,0.24,0.18)*(0.6+0.6*h.y),lichen*0.6);
+  float green=smoothstep(0.50,0.70,fractal3(p*0.7).x+0.22*n.y+0.12*Moss-0.012*max(p.y,0.0)*4.0);
+  m.color=mix(m.color,vec3(0.044,0.062,0.017)*(0.2+0.8*h.x+0.8*k.y),green*0.55*smoothstep(0.42,0.60,k.x+0.15*green));
+  n=bump(n,slope(local*vec3(1,0.4,1),4.0),0.30); n=bump(n,slope(local*vec3(1,0.6,1),15.0),0.16);
+  m.gloss=0.25*wet; m.rough=0.4;
+ } else if(s<4.5) { // Bare wood and twigs.
+  vec2 g=fractal3(vec3(on.x*6.0,on.y*3.0,seed.z*9.0)),h=fractal3(p*14.0);
+  m.color=mix(vec3(0.060,0.043,0.031),vec3(0.155,0.118,0.084),seed.x*seed.x)*(0.45+0.7*g.x+0.5*h.y);
+  m.color=mix(m.color,vec3(0.17,0.19,0.14),smoothstep(0.60,0.68,fractal3(local*7.0+seed.z*40.0).x)*0.45);
+  n=bump(n,slope(p,9.0),0.08);
+  m.gloss=0.2+0.3*wet; m.rough=0.4;
+ } else if(s<5.5) { // Rock.
+  vec2 g=fractal3(local*0.8+seed.z*9.0),h=fractal3(local*5.0),k=noise3(local*40.0);
+  m.color=mix(vec3(0.060,0.057,0.052),vec3(0.150,0.140,0.122),g.x)*(0.45+0.7*h.x+0.45*k.x);
+  m.color=mix(m.color,vec3(0.13,0.085,0.055),smoothstep(0.55,0.75,g.y)*0.5);
+  float lichen=smoothstep(0.60,0.65,fractal3(local*3.7+13.0).y+0.10*(h.y-0.5))*step(0.0,n.y);
+  m.color=mix(m.color,vec3(0.27,0.29,0.23)*(0.6+0.6*h.y),lichen*0.6*seed.x);
+  float green=smoothstep(0.40,0.66,fractal3(p*1.3+5.0).x+0.30*(n.y-0.5)+0.15*(h.y-0.5)+0.08*Moss);
+  m.color=mix(m.color,vec3(0.042,0.058,0.016)*(0.2+0.7*h.y+0.8*k.y),green*0.85*smoothstep(0.30,0.55,k.x+0.3*green));
+  float low=1.0-smoothstep(0.15,0.5,p.y-seed.y); // seed.y is where the water stands.
+  m.color*=mix(1.0,0.45,low);
+  n=bump(n,slope(local,3.0),0.14); n=bump(n,slope(local,13.0),0.05);
+  m.gloss=0.2*wet+0.75*low; m.rough=mix(0.5,0.16,low);
+ } else if(s<6.5) { // The skin of a mushroom.
+  vec2 h=fractal3(local*7.0);
+  vec4 tint=kind(seed.x);
+  float edge=on.y; // 0 at the top, 1 at the margin.
+  m.color=tint.rgb*mix(vec3(0.78,0.74,0.70),vec3(1.20,1.35,1.15),pow(edge,1.6));
+  m.color=mix(m.color,m.color*vec3(1.25,1.7,1.5),smoothstep(0.45,0.75,fractal3(local*1.6+seed.z*13.0).x)*0.6);
+  float streak=fractal3(vec3(cos(on.x*6.2832)*9.0,sin(on.x*6.2832)*9.0,edge*2.0+seed.z*20.0)).x;
+  m.color*=0.86+0.28*streak;
+  // Thin caps show their gills through the skin.
+  if(under(seed.x).a>0.5) m.color*=1.0-0.45*smoothstep(0.35,0.9,edge)*smoothstep(-0.2,0.6,sin(on.x*176.0))-0.25*(1.0-smoothstep(0.0,0.35,edge));
+  m.color=mix(m.color,m.color*vec3(0.55,0.45,0.38),smoothstep(0.55,0.78,h.y)*0.45);
+  m.color=mix(m.color,vec3(0.07,0.048,0.03),smoothstep(0.58,0.74,fractal3(local*9.0+seed.z*50.0).x)*0.40);
+  m.through=m.color*0.55*vec3(1.15,0.85,0.55)*smoothstep(0.1,0.9,edge);
+  n=bump(n,slope(local,5.0),0.05);
+  m.gloss=0.6*tint.a+0.30*wet; m.rough=mix(0.44,0.20,min(1.0,tint.a+0.4*wet));
+ } else if(s<7.5) { // Gills.
+  vec4 tint=under(seed.x);
+  m.color=tint.rgb*(0.85+0.3*fract(on.x*37.0+seed.z));
+  m.through=m.color*0.6*vec3(1.1,0.85,0.6);
+ } else if(s<8.5) { // Stems.
+  vec2 h=fractal3(vec3(on.x*22.0,on.y*3.0,seed.z*30.0)),k=fractal3(local*9.0);
+  vec4 tint=stalk(seed.x);
+  m.color=tint.rgb*(0.72+0.5*h.x);
+  m.color=mix(m.color,vec3(0.10,0.066,0.04),(1.0-smoothstep(0.02,0.35,on.y))*smoothstep(0.35,0.6,k.x));
+  m.through=m.color*0.30*vec3(1.1,0.85,0.6);
+  n=bump(n,slope(vec3(on.x*4.0,on.y,seed.z),5.0),0.06);
+  m.gloss=0.2*wet+0.1; m.rough=0.35;
+ } else if(s<9.5) { // Living leaves and blades: seed.x how yellow.
+  float mid=abs(on.x-0.5)*2.0;
+  float vein=smoothstep(0.75,0.95,abs(fract(on.y*9.0-mid*2.4)-0.5)*2.0),rib=1.0-smoothstep(0.0,0.09,mid);
+  vec2 h=fractal3(vec3(on*vec2(5,8),seed.z*23.0));
+  m.color=mix(vec3(0.072,0.112,0.030),vec3(0.150,0.195,0.055),h.x*0.6+0.4*seed.z);
+  m.color=mix(m.color,vec3(0.265,0.215,0.120),smoothstep(0.2,0.8,seed.x+0.4*(h.y-0.5)));
+  m.color=mix(m.color,vec3(0.18,0.115,0.062),smoothstep(0.7,1.1,seed.x+0.5*(h.x-0.5)));
+  m.color*=1.0+0.35*vein+0.5*rib;
+  m.through=m.color*mix(vec3(1.30,1.15,0.45),vec3(1.05,0.92,0.62),smoothstep(0.2,0.7,seed.x))*0.85;
+  m.gloss=0.32; m.rough=mix(0.45,0.25,wet);
+ } else if(s<10.5) { // Snow.
+  m.color=vec3(0.90,0.92,0.95);
+  m.through=vec3(0.0);
+  n=bump(n,slope(p,11.0),0.05);
+  float glint=step(0.985,hash(floor(p.xz*60.0)+floor(p.y*60.0)));
+  m.gloss=0.25+0.6*glint; m.rough=0.25;
+ } else if(s<11.5) { // Petals.
+  m.color=mix(vec3(0.70,0.70,0.67),seed.x<0.5?vec3(0.80,0.74,0.80):vec3(0.30,0.26,0.62),0.6)*(0.70+0.30*on.y);
+  if(on.y<0.12) m.color=vec3(0.70,0.62,0.10);
+  m.through=m.color*0.5;
+ } else if(s<12.5) { // Nuts and husks.
+  vec2 h=fractal3(local*8.0);
+  m.color=mix(vec3(0.13,0.065,0.03),vec3(0.28,0.165,0.075),seed.x)*(0.6+0.7*h.x);
+  m.gloss=0.7; m.rough=0.2;
+ } else if(s<13.5) { // Brackets in zones.
+  vec4 tint=kind(seed.x); vec2 h=fractal3(vec3(on*6.0,seed.z*11.0));
+  float zone=on.y*7.0+0.9*(h.x-0.5)+seed.z*3.0; float band=0.5+0.5*sin(zone*6.2832);
+  m.color=mix(tint.rgb*0.35,tint.rgb*1.15,band)*(0.7+0.5*h.y);
+  m.color=mix(m.color,vec3(0.74,0.69,0.58),smoothstep(0.86,0.97,on.y));
+  if(behind||n.y<-0.2) m.color=vec3(0.62,0.57,0.47);
+  n=bump(n,slope(vec3(on.x*2.0,on.y*6.0,seed.z),3.0),0.06);
+  m.gloss=0.15+0.4*wet; m.rough=0.35;
+ } else { // The rags of a veil.
+  m.color=vec3(0.74,0.69,0.56)*(0.7+0.5*fractal3(local*14.0).x);
+  m.through=m.color*0.3;
+ }
+ // Snow that has only dusted things, or frost on what stands out.
+ if(s<9.6||s>10.5) {
+  float g=fractal3(p*3.0).x,h=fractal3(p*22.0).y;
+  float lies=smoothstep(-0.05,0.25,Weather.y*1.13-0.50+0.60*(n.y-0.4)+0.25*(g-0.5)+0.60*(h-0.5)-(s>0.5&&s<1.5?0.22:0.0));
+  lies*=step(0.001,Weather.y)*step(0.15,n.y)*step(wetline(p),p.y);
+  m.color=mix(m.color,vec3(0.88,0.91,0.95),lies); m.through*=1.0-lies; m.gloss=mix(m.gloss,0.15,lies);
+  // Frost is needles, thickest along the margins of leaves.
+  float margin=(s>0.5&&s<1.5)||(s>8.5&&s<9.6)?smoothstep(0.45,1.0,abs(on.x-0.5)*2.0):0.0;
+  float rime=Weather.w*smoothstep(0.42,0.80,fractal3(p*47.0).x+0.18*n.y+0.30*margin-0.10)*(0.45+0.4*margin);
+  m.color=mix(m.color,vec3(0.80,0.86,0.92),rime); m.through*=1.0-rime;
+ }
+ // Damp by the creek.
+ float damp=1.0-smoothstep(0.05,0.45,p.y-wetline(p));
+ if(s<4.5) { m.color*=mix(1.0,0.55,damp); m.gloss=max(m.gloss,damp*0.6); m.rough=mix(m.rough,0.34,damp); }
+ if(dot(n,d)>-0.02) n=normalize(n-d*(dot(n,d)+0.02));
+ m.normal=n; m.flat_=f;
+ return m;
+}

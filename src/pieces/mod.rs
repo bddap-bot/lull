@@ -67,7 +67,6 @@ pub const CATALOG: &[Entry] = &[
     },
     Entry {
         preload: false,
-        listed: false,
         ..Entry::new::<loam::Loam>("Loam", "LOAM · FOREST FLOOR")
     },
 ];

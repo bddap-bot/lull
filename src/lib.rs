@@ -1,5 +1,6 @@
 pub mod noise;
 mod rest;
+pub use rest::rest;
 mod synth;
 pub mod voice;
 mod wav;

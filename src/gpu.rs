@@ -19,6 +19,27 @@ pub struct Canvas {
     pub size: (u32, u32),
 }
 impl Canvas {
+    /// For light brighter than white, and summed over many drawings.
+    pub fn of_light(size: (u32, u32)) -> Self {
+        let texture = floats(size, true);
+        let pass = context().new_render_pass(texture, None);
+        Self {
+            texture,
+            pass,
+            depth: None,
+            size,
+        }
+    }
+    /// Drawing falls only in one of so many bands across it.
+    pub fn strip(&self, band: u32, bands: u32) {
+        let (w, h) = self.size;
+        let (low, high) = (h * band / bands, h * (band + 1) / bands);
+        self.within(0, low, w, high - low);
+    }
+    /// Drawing falls only in this part of it, told from its lower left corner.
+    pub fn within(&self, x: u32, y: u32, w: u32, h: u32) {
+        context().apply_scissor_rect(x as i32, y as i32, w as i32, h as i32);
+    }
     pub fn new(size: (u32, u32), filter: FilterMode, depth: bool) -> Self {
         let context = context();
         let texture = context.new_render_texture(TextureParams {
@@ -43,6 +64,8 @@ impl Canvas {
     pub fn begin(&self, clear: Option<[f32; 4]>) {
         let context = context();
         context.begin_pass(Some(self.pass), PassAction::Nothing);
+        context.apply_viewport(0, 0, self.size.0 as i32, self.size.1 as i32);
+        self.within(0, 0, self.size.0, self.size.1);
         if let Some([r, g, b, a]) = clear {
             // A piece before may have left alpha masked.
             unsafe { gl::glColorMask(1, 1, 1, 1) };
@@ -57,6 +80,114 @@ impl Drop for Canvas {
         }
         // Its texture goes with it.
         context().delete_render_pass(self.pass);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+extern "C" {
+    fn float_texture(texture: u32, half: i32, width: i32, height: i32);
+    fn float_texels(texture: u32, row: i32, width: i32, rows: i32, texels: *const f32);
+}
+/// A texture of four floats to a texel, or of half as fine ones that can be drawn on.
+fn floats(size: (u32, u32), half: bool) -> TextureId {
+    let mut texture = 0;
+    let (width, height) = (size.0 as i32, size.1 as i32);
+    unsafe {
+        gl::glGenTextures(1, &mut texture);
+        #[cfg(target_arch = "wasm32")]
+        float_texture(texture, half as i32, width, height);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use gl::*;
+            const GL_RGBA32F: u32 = 0x8814;
+            unbound();
+            glBindTexture(GL_TEXTURE_2D, texture);
+            let (kind, filter) = if half {
+                (GL_RGBA16F, GL_LINEAR)
+            } else {
+                (GL_RGBA32F, GL_NEAREST)
+            };
+            glTexImage2D(
+                GL_TEXTURE_2D,
+                0,
+                kind as i32,
+                width,
+                height,
+                0,
+                GL_RGBA,
+                GL_FLOAT,
+                std::ptr::null(),
+            );
+            for (what, how) in [
+                (GL_TEXTURE_MIN_FILTER, filter),
+                (GL_TEXTURE_MAG_FILTER, filter),
+                (GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE),
+                (GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE),
+            ] {
+                glTexParameteri(GL_TEXTURE_2D, what, how as i32);
+            }
+        }
+    }
+    TextureId::from_raw_id(RawId::OpenGl(texture))
+}
+/// Miniquad remembers what it bound to the units it uses, so others bind to one it does not.
+#[cfg(not(target_arch = "wasm32"))]
+unsafe fn unbound() {
+    gl::glActiveTexture(gl::GL_TEXTURE0 + 15);
+}
+
+/// Numbers for a shader to look up, so many texels to a row.
+pub struct Numbers {
+    pub texture: TextureId,
+    pub rows: u32,
+    width: u32,
+}
+impl Numbers {
+    pub fn new(width: u32, rows: u32) -> Self {
+        Self {
+            texture: floats((width, rows), false),
+            rows,
+            width,
+        }
+    }
+    /// Whole rows of texels, from one row on.
+    pub fn fill(&self, row: u32, texels: &[f32]) {
+        let rows = texels.len() as u32 / 4 / self.width;
+        assert_eq!(rows * self.width * 4, texels.len() as u32);
+        assert!(row + rows <= self.rows);
+        // Only on Apple's systems is there another kind.
+        #[allow(irrefutable_let_patterns)]
+        let RawId::OpenGl(texture) = (unsafe { context().texture_raw_id(self.texture) }) else {
+            unreachable!()
+        };
+        let (row, width, rows, texels) =
+            (row as i32, self.width as i32, rows as i32, texels.as_ptr());
+        unsafe {
+            #[cfg(target_arch = "wasm32")]
+            float_texels(texture, row, width, rows, texels);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                use gl::*;
+                unbound();
+                glBindTexture(GL_TEXTURE_2D, texture);
+                glTexSubImage2D(
+                    GL_TEXTURE_2D,
+                    0,
+                    0,
+                    row,
+                    width,
+                    rows,
+                    GL_RGBA,
+                    GL_FLOAT,
+                    texels.cast(),
+                );
+            }
+        }
+    }
+}
+impl Drop for Numbers {
+    fn drop(&mut self) {
+        context().delete_texture(self.texture);
     }
 }
 
@@ -176,6 +307,11 @@ impl Mesh {
     pub fn place(&self, instances: &[f32]) {
         context().buffer_update(self.instances.unwrap(), BufferSource::slice(instances));
     }
+}
+
+/// What was drawn last once more, for another part of the canvas.
+pub fn draw_again(mesh: &Mesh) {
+    context().draw(0, mesh.count, 1);
 }
 
 pub struct Shader<'a> {

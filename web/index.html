@@ -101,6 +101,31 @@ miniquad_add_plugin({register_plugin:function(imports){
   imports.env.glFramebufferRenderbuffer=function(target,attachment,kind,id){gl.framebufferRenderbuffer(target,attachment,kind,GL.renderbuffers[id]);};
   imports.env.glDeleteRenderbuffers=function(count,ids){for(const id of getArray(ids,Uint32Array,count)){gl.deleteRenderbuffer(GL.renderbuffers[id]);GL.renderbuffers[id]=null;}};
 },version:'0.1.0',name:'lull_renderbuffers'});
+miniquad_add_plugin({register_plugin:function(imports){
+  // Miniquad remembers what it bound to the units it uses, so this binds to one it does not.
+  const bind=texture=>{gl.activeTexture(gl.TEXTURE15);gl.bindTexture(gl.TEXTURE_2D,GL.textures[texture]);};
+  let half;
+  imports.env.float_texture=function(texture,drawn,width,height){
+    if(!half){
+      gl.getExtension('OES_texture_float');
+      half=gl.getExtension('OES_texture_half_float').HALF_FLOAT_OES;
+      gl.getExtension('OES_texture_half_float_linear');
+      gl.getExtension('EXT_color_buffer_half_float');
+      gl.getExtension('WEBGL_color_buffer_float');
+    }
+    bind(texture);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,width,height,0,gl.RGBA,drawn?half:gl.FLOAT,null);
+    const filter=drawn?gl.LINEAR:gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,filter);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,filter);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  };
+  imports.env.float_texels=function(texture,row,width,rows,texels){
+    bind(texture);
+    gl.texSubImage2D(gl.TEXTURE_2D,0,0,row,width,rows,gl.RGBA,gl.FLOAT,getArray(texels,Float32Array,width*rows*4));
+  };
+},version:'0.1.0',name:'lull_floats'});
 miniquad_add_plugin({register_plugin:function(imports){imports.env.sound_seconds=function(){return soundContext?soundContext.currentTime:0;};imports.env.sound_rate=function(){return soundContext?soundContext.sampleRate:44100;};imports.env.register_place=registerPlace;imports.env.take_pick=takePick;imports.env.epoch_seconds=function(){return Date.now()/1000;};imports.env.gallery_changed=function(piece,shuffle,sound){
   if(currentPlace!==piece){
     outputRange(false);

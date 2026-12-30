@@ -7,7 +7,7 @@ pub const STAY: f64 = 150.;
 /// Parts of the year it stops in.
 pub const STOPS: u64 = 12;
 /// Seconds after a jump in which the picture passes from one stop to the next.
-pub const PASSAGE: f64 = 9.;
+pub const PASSAGE: f64 = 18.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Year {
@@ -129,7 +129,7 @@ fn openings(stop: u64) -> impl Iterator<Item = Event> {
         let chance = |which| chance(stop * 16 + i, which);
         Event {
             what: Happening::Opens,
-            at: stop as f64 * STAY + 1.5 + (PASSAGE - 3.) * chance(30) as f64,
+            at: stop as f64 * STAY + PASSAGE * (0.46 + 0.20 * chance(30) as f64),
             across: chance(31) * 1.6 - 0.8,
             away: chance(32),
         }

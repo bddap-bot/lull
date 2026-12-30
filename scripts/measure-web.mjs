@@ -383,13 +383,13 @@ async function costs() {
     }
     const full = samples["as shipped"];
     const frames = full.intervals.length;
-    // Programs used only while loading stay listed without a draw.
-    const drawn = full.passes.filter((pass) => pass.draws);
+    // Programs used while loading, or only now and then, are not in every sample.
+    const parts = ["as shipped", "flat shaders", "no fill"];
+    const drawn = full.passes.filter(({ id }) => parts.every((v) => samples[v].passes.find((pass) => pass.id === id)?.timed));
     if (!drawn.length) throw new Error("the page made no draw call this script counts");
     const gpu = (variant, id) => {
       const { intervals, passes } = samples[variant];
       const pass = passes.find((pass) => pass.id === id);
-      if (!pass?.timed) throw new Error(`no GPU time for program ${id} with ${variant}`);
       return ((pass.nanoseconds / pass.timed) * pass.queries) / intervals.length / 1e6;
     };
     const fps = (1000 / summary(full.intervals).mean).toFixed(1);
@@ -397,7 +397,7 @@ async function costs() {
     console.log("| Program, by its uniforms | Draws | Triangles | GPU ms | Vertices | Fill | Shader |");
     console.log("| --- | --- | --- | --- | --- | --- | --- |");
     for (const { id, label, draws, triangles } of drawn) {
-      const [all, flat, vertices] = ["as shipped", "flat shaders", "no fill"].map((v) => gpu(v, id));
+      const [all, flat, vertices] = parts.map((v) => gpu(v, id));
       console.log(
         `| ${label} | ${(draws / frames).toFixed(1)} | ${Math.round(triangles / frames)} | ${ms(all)} | ${ms(vertices)} | ${ms(flat - vertices)} | ${ms(all - flat)} |`,
       );

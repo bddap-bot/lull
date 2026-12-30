@@ -28,6 +28,10 @@ The sixth is **[Vale · Open ring](src/pieces/vale/README.md)**: a lake among wo
 on the inside of a ring world, whose far side climbs out of the haze and overhead, with
 drifting clouds, wind and birdsong.
 
+The seventh is **[Loam · Forest floor](src/pieces/loam/README.md)**: mushrooms, moss and a small
+creek under old trees, which go through the year in half an hour. A slowly path traced picture
+holds the running water, and a synthesized guitar plays to the season.
+
 ## Visit and controls
 
 The gallery is at <https://bddap-bot.github.io/lull/>.
@@ -40,7 +44,7 @@ An iPhone lets no page go full screen. There, add lull to the Home Screen from S
 Share menu and open it from its icon: it runs without the browser's bars.
 
 Press **M** to toggle sound, **F** for fullscreen, **H** to show or hide the controls,
-**1** to select the forest, **2** for Dice, **3** for Ribbons, **4** for Nacre, **5** for Ember, **6** for Vale, or **S** for hourly shuffle.
+**1** to select the forest, **2** for Dice, **3** for Ribbons, **4** for Nacre, **5** for Ember, **6** for Vale, **7** for Loam, or **S** for hourly shuffle.
 Native **Escape** exits.
 
 On the web, press **A** or **Enter** to browse pictures and again to choose.
@@ -71,7 +75,7 @@ on keyboard or pointer activity after a two-second grace period.
 `--mute` suppresses automatic native playback. `--clean` hides the controls.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
 `--measure` reports frame intervals and memory every 30 seconds.
-`--forest`, `--dice`, `--ribbons`, `--nacre`, `--ember` or `--vale` opens that piece; in a browser, `?piece=forest` and so on.
+`--forest`, `--dice`, `--ribbons`, `--nacre`, `--ember`, `--vale` or `--loam` opens that piece; in a browser, `?piece=forest` and so on.
 
 ```sh
 rustup target add wasm32-unknown-unknown

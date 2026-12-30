@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
 import { chromium } from "playwright-core";
 
@@ -18,6 +18,12 @@ try {
   await page.addStyleTag({ content: "body > :not(canvas) { display:none !important }" });
   const pieces = readFileSync("dist/pieces", "utf8").trim().split("\n");
   for (const [i, piece] of pieces.entries()) {
+    // One that takes a graphics card to draw brings its own.
+    const own = `src/pieces/${piece}/preview.jpg`;
+    if (existsSync(own)) {
+      copyFileSync(own, `dist/${piece}.jpg`);
+      continue;
+    }
     await page.waitForSelector(`#controls [data-index="${i}"]`, { state: "attached" });
     await page.evaluate(index => document.querySelector(`#controls [data-index="${index}"]`).click(), i);
     await page.waitForFunction(index => document.querySelector(`#controls [data-index="${index}"]`).ariaPressed === "true", i);

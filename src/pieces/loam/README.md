@@ -2,11 +2,8 @@
 
 A forest floor under heavy cover, with a creek a hand wide, which goes through the year.
 
-- picture: in progress
+- picture: finished
 - sound: finished
-
-Until both read `finished`, only the direct address opens the piece: `?piece=loam`, or `--loam`
-natively. Then its `listed` in the catalog goes true and its name into `web/pieces`.
 
 ## The year
 
@@ -20,7 +17,7 @@ week of the same year.
   between jumps and moves only at one. The year stops at twelve places, `STAY` = 150 seconds at
   each, so a year is half an hour.
 - `since` and `until`: seconds since the last jump and until the next. The picture passes from one
-  stop to the next in the first `PASSAGE` = 9 seconds after a jump.
+  stop to the next in the first `PASSAGE` = 18 seconds after a jump.
 - `stop`, which counts the jumps since the epoch, and `number()`, the year. Two years differ in
   whatever is drawn from these.
 
@@ -31,6 +28,55 @@ From the phase follow `flow` (how full the creek runs), `snow` and `leaf_fall`; 
 from the crowns into the creek, a leaf landing on the ground or the water, a mushroom coming up in
 the passage after a jump. Each has its second and its place: `across` from -1 on the left to 1 on
 the right, `away` from 0 at the viewer's feet to 1 at the far end of the floor.
+
+## The picture
+
+Nearly all of it holds still for two and a half minutes, so it has the time to be light carried
+through a real scene. What moves is drawn anew each frame inside it.
+
+**The scene** is triangles: `ground.rs` has the land, trunks and rocks, `grow.rs` leaves, moss, ferns
+and twigs, `fungi.rs` twenty kinds of mushroom at three ages, each with its months and whether it
+grows on earth or wood. `scene.rs` lays some fifteen thousand of them out for a stop. A leaf falls
+in one autumn, stays where it fell and rots there for most of a year; mushrooms stand for a few
+stops; the snow is a sheet laid lower as it thaws. Whatever is random is drawn from the stop or the
+year, so no two years are the same.
+
+**Developing** (`plate.rs`). `tree.rs` boxes the triangles of each shape, and then all that stands,
+for rays to find their way through. A fragment shader follows them (`walk.glsl`, `stuff.glsl`,
+`develop.frag`), a tile of the picture at a time, for up to five legs, and adds each turn to a sum. A
+picture is five layers, kept apart so that they can still be lit and moved:
+
+1. what the crowns overhead light, and how much of each pixel is water,
+2. what the sun alone does, with no crowns in its way, and how far off it is,
+3. and 4. the same two of the creek's bed, as it is seen through still water,
+5. all that a creek could mirror, whichever way a ripple faces.
+
+A sixth sum has only what things are painted. The light divided by it is smooth, so
+`finish.frag` can take the last grain out of the light and leave every vein of a leaf alone. It
+lets light spread only between spots of like paint, facing and distance, and no farther than chance
+explains the difference.
+
+**Showing** (`show.frag`) adds the sun back through the shadows of the crowns as they sway this
+moment, spread as the lens has spread the colors it falls on (`sunned.frag`), and through the mist. The creek (`stream.rs`) runs on the graphics card: where the water goes
+and how fast is worked out once a stop from its bed and stones, then waves, foam, falling drops
+and floating leaves ride on that. Its skin bends the bed's layers, mirrors the fifth, and gathers the
+sun, so it has the light of the picture round it without a border. Ferns and grass nod by a map of
+what bends. Leaves on their way down, motes (`air.rs`) and the butterfly that comes by
+now and then while it is warm (`flutter.rs`) are drawn under the same sun, lens and depth.
+
+**The year.** The next picture develops out of sight in what time a frame has to spare, and is put
+together a band at a time in the last seconds of a stop. Before it, the same ground is developed for
+fewer turns without the mushrooms that are new there, if there is time. At the jump the sun runs
+over the floor and it grows dark, with fireflies about in summer. By the light of the moon the old
+picture gives way to that ground, each leaf and plant in its own moment, and the creek turns into
+its new run. New mushrooms come up on it in the dawn: each is cut out of the finished picture and
+drawn taller every frame until it stands where it was developed (`rise.rs`), where the finished
+picture then takes over (`order.frag` has where and when).
+
+**The first look** is mist among the trees with the sun moving in it, while the picture has six seconds
+of turns, or until there are forty, or, on a slow card, what twenty seconds allow. Then the mist lifts from
+a picture that is finished. A screen that changes its shape keeps the picture it has, cut to fit, until
+one of the new shape can take its place.
 
 ## Sound
 
