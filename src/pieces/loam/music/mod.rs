@@ -180,7 +180,7 @@ mod tests {
             for pair in lines.windows(2) {
                 let apart = (pair[1].begins - pair[0].begins) as f32;
                 assert!(
-                    apart > 6. && apart - pair[0].lasting < 9.,
+                    apart > 5. && apart - pair[0].lasting < 9.,
                     "{stop}: {apart}"
                 );
             }
@@ -226,24 +226,37 @@ mod tests {
     }
 
     #[test]
-    fn no_finger_rests_on_a_string_that_was_only_just_struck() {
-        for take in (NOW..NOW + 12).flat_map(takes) {
-            let of = |wanted: fn(&Deed) -> bool| {
-                let acts = take.acts.iter().filter(move |act| wanted(&act.deed));
-                acts.map(|act| (act.string, act.at)).collect::<Vec<_>>()
+    fn a_line_is_played_alike_on_every_device() {
+        let take = &takes(NOW + 4)[1];
+        // How loud each tenth of a second is, in decibels.
+        let levels = |rate: f32| {
+            let frames = made(take.frames(rate));
+            let tenth = (rate / 10.) as usize;
+            let power = |part: &[[f32; 2]]| {
+                part.iter().flatten().map(|x| x * x).sum::<f32>() / part.len() as f32
             };
-            let struck = of(|deed| matches!(deed, Deed::Pluck(_)));
-            for (string, at) in of(|deed| matches!(deed, Deed::Lift { .. })) {
-                let fresh =
-                    |hit: &&(usize, f32)| hit.0 == string && (0. ..0.2).contains(&(at - hit.1));
+            let levels = frames.chunks(tenth).map(|part| power(part) + 1e-6);
+            levels.map(|x| 10. * x.log10()).collect::<Vec<_>>()
+        };
+        let (slow, fast) = (levels(24000.), levels(96000.));
+        let apart = slow.iter().zip(&fast).map(|(a, b)| (a - b).abs());
+        let mean = apart.sum::<f32>() / slow.len() as f32;
+        assert!(mean < 0.8, "{mean} dB apart");
+    }
+
+    #[test]
+    fn no_finger_rests_on_a_string_that_only_just_sounded() {
+        for take in (NOW..NOW + 36).flat_map(takes) {
+            for lift in (take.acts.iter()).filter(|act| matches!(act.deed, Deed::Lift { .. })) {
+                let on = || take.acts.iter().filter(|act| act.string == lift.string);
+                let fresh = on()
+                    .filter_map(player::sounds)
+                    .any(|(from, to)| (from..to + 0.2).contains(&lift.at));
                 // Unless to strike it again.
-                let again =
-                    |hit: &(usize, f32)| hit.0 == string && (0. ..0.2).contains(&(hit.1 - at));
-                let fresh = struck
-                    .iter()
-                    .find(fresh)
-                    .filter(|_| !struck.iter().any(again));
-                assert_eq!(fresh, None, "{} at {at}", take.begins);
+                let again = on().any(|act| {
+                    matches!(act.deed, Deed::Pluck(_)) && (0. ..0.2).contains(&(act.at - lift.at))
+                });
+                assert!(!fresh || again, "{} at {}", take.begins, lift.at);
             }
         }
     }

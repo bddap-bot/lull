@@ -35,28 +35,33 @@ the right, `away` from 0 at the viewer's feet to 1 at the far end of the floor.
 ## Sound
 
 A guitar, alone, with the forest floor far beneath it (`floor.rs`): the creek, the air in the crowns
-and what drips and falls. A bird calls some way off in spring, crickets sing in summer, dry leaves stir
-in the gusts of fall, and in winter there is little but water under the ice. All of it is
+and what drips and falls. A bird calls some way off in spring, crickets sing in summer, dry leaves
+stir in the gusts of fall, and in winter there is little but water under the ice. All of it is
 worked out from the year clock in `music/` (`lull::loam_music`) and made while the piece runs.
 `sound.rs` plays it: it is called once a frame with the epoch, whether or not anything is heard yet.
 
 **The instrument** (`guitar.rs`) is steel strings on a wooden box. Each string is a wave that goes
-round and round, in two planes that die away at their own rates. It loses its highs first, and is
-stiff, so its upper partials run sharp. Where the bridge gives way, which it does at the lowest
-pitches of the box, a string gives part of its swing to the box and the other strings. Some seventy
+round and round, in two planes that die away at their own rates. It loses its highs within a second
+or two and rings on for several more, and is stiff, so its upper partials run sharp. Where the
+bridge gives way, which it does by a different amount at each pitch of the box, a string gives part
+of its swing to the box and the other strings, so that no two partials die away alike. Some seventy
 modes of the box answer the pull on the bridge, each its own way in each ear, and a small wooden
 room (`room.rs`) answers them.
 
 **The hands** (`player.rs`) are heard as much as the strings. The thumb keeps time under the tune
-through some lines, more of them in spring and leaf fall, and walks up to the next chord. It stops the
-bass string it leaves as often as not. Each pluck has its own place, hardness and share of nail. The
-left hand hammers on, pulls off, slides, shakes, and squeaks along the wound strings when it changes
-grip. The pace wanders, leans into the middle of a line and holds back at its end; a far grip comes
-late; about one line in six has a note that goes wrong.
+through many lines, nearly all of them in spring, and walks up to the next chord. Where little is
+played it goes on under the tune, barely touching the strings. It mostly stops the bass string it
+leaves. Each pluck has its own place, hardness and share of nail: skin drags over the string, the
+flesh lets go, and the nail a moment after. The left hand hammers on, pulls off, slides, shakes, and
+squeaks along the wound strings when it changes grip, and often leaves a note as the next one needs
+its finger. The pace wanders, leans into the middle of a line and holds back at its end; a far grip
+comes late; about one line in six has a note that goes wrong.
 
-**The tune** (`tunes.rs`) stays for one stop of the year. Its tuning, capo, meter, chords and turns of
-melody come from the season and the stop's own number, so no two stops are alike. It goes by in
-lines of four bars, never the same twice, and the last chord of the last line rings over the jump.
+**The tune** (`tunes.rs`) stays for one stop of the year. Its tuning, capo, meter, chords and turns
+of melody come from the season and the stop's own number, so no two stops are alike. It goes by in
+lines of four bars, some of which say only the second half, never the same twice. One answers
+another in the same breath or lets it ring for a good while, and the last chord of the last line
+rings over the jump.
 
 | | tuning | how it is played |
 |---|---|---|

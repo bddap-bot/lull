@@ -1,5 +1,5 @@
 //! A small wooden room.
-use std::f32::consts::TAU;
+use super::guitar::opening;
 
 const LINES: usize = 8;
 /// Milliseconds from wall to wall.
@@ -12,6 +12,7 @@ pub struct Room {
     dull: [f32; LINES],
     deep: [f32; LINES],
     open: f32,
+    under: f32,
 }
 impl Room {
     /// One that rings for so many seconds.
@@ -22,7 +23,8 @@ impl Room {
             gains: WAYS.map(|way| 10_f32.powf(-3. * way / 1000. / ringing)),
             dull: [0.; LINES],
             deep: [0.; LINES],
-            open: 1. - (-TAU * 3800. / rate).exp(),
+            open: opening(3800., rate),
+            under: opening(61., rate),
         }
     }
 
@@ -32,7 +34,7 @@ impl Room {
         for (i, out) in out.iter_mut().enumerate() {
             let x = self.lines[i][self.at[i]];
             self.dull[i] += self.open * (x - self.dull[i]);
-            self.deep[i] += 0.008 * (self.dull[i] - self.deep[i]);
+            self.deep[i] += self.under * (self.dull[i] - self.deep[i]);
             *out = self.gains[i] * (self.dull[i] - 0.7 * self.deep[i]);
         }
         let sum = out.iter().sum::<f32>() * 2. / LINES as f32;

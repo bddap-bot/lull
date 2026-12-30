@@ -163,7 +163,7 @@ impl Voice {
                 let long = frames.len();
                 let mut random = Random::new(63);
                 for _ in 0..13 {
-                    let pitch = random.range(3200., 4900.);
+                    let pitch = random.range(4000., 5400.);
                     let sides =
                         ears(random.range(-1., 1.)).map(|side| side * random.range(0.002, 0.011));
                     let chirps = random.count(30, 53);
@@ -172,7 +172,7 @@ impl Voice {
                     let pulses = random.count(3, 5);
                     for chirp in 0..chirps {
                         rest().await;
-                        let early = random.range(-0.4, 0.4);
+                        let early = random.range(-0.09, 0.09);
                         if ((chirp + first) % chirps) as f32 > sings * chirps as f32 {
                             continue;
                         }
@@ -341,7 +341,7 @@ pub fn cues(from: f64, to: f64) -> Vec<(f64, Cue<Voice>)> {
     let calls = slots.filter_map(|slot| {
         let own = |which: u64| chance(slot, 60 + which);
         let at = (slot as f64 + own(0) as f64) * EVERY;
-        let sings = round_the_year(Year::at(at).phase, [0.45, 0.65, 0., 0., 0., 0., 0., 0.]);
+        let sings = round_the_year(Year::at(at).phase, [0.62, 0.70, 0., 0., 0., 0., 0., 0.]);
         let cue = Cue {
             voice: Voice::Bird((own(1) * BIRDS as f32) as usize),
             volume: 0.06 + 0.16 * own(2).powi(2),

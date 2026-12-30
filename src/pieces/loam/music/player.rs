@@ -43,7 +43,7 @@ impl Manner {
         Self {
             pace: year([76., 90., 58., 58., 62., 56., 46., 52.]),
             fill: year([0.42, 0.58, 0.20, 0.26, 0.46, 0.32, 0.18, 0.22]),
-            thumb: year([0.80, 0.95, 0.45, 0.55, 0.65, 0.45, 0.20, 0.35]),
+            thumb: year([0.85, 0.95, 0.72, 0.72, 0.70, 0.55, 0.35, 0.50]),
             sinks: year([0.10, 0.05, 0.60, 0.7, 0.9, 1., 0.85, 0.6]),
             breath: year([2.6, 2.0, 4.2, 3.8, 3.2, 4.2, 6.0, 5.0]),
             glass: year([0., 0., 0.55, 0.4, 0., 0., 0., 0.]),
@@ -55,7 +55,7 @@ impl Manner {
             bright: year([0.50, 0.60, 0.60, 0.52, 0.52, 0.46, 0.46, 0.50]),
             room: (
                 year([0.45, 0.42, 0.4, 0.42, 0.45, 0.48, 0.52, 0.5]),
-                year([0.09, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08, 0.08]),
+                year([0.070, 0.062, 0.060, 0.060, 0.062, 0.062, 0.064, 0.062]),
             ),
             height: year([3., 3.5, 0., 0.5, 1., 0.5, 0., 1.]),
             near: year([2.7, 2.3, 2.3, 2.2, 2.1, 2.5, 2.8, 2.8]),
@@ -81,7 +81,7 @@ pub struct Tune {
     stop: u64,
 }
 
-/// Four bars, and what is left to ring after them.
+/// Four bars, or the last two of them, and what is left to ring after them.
 pub struct Line {
     /// Seconds from the beginning of the tune.
     pub at: f32,
@@ -123,6 +123,8 @@ struct Want {
     under: bool,
     /// The side of the hand lies on the thick strings at the bridge.
     palmed: bool,
+    /// One of the notes that are to be followed, not of those that go with them.
+    tune: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -202,22 +204,41 @@ impl Tune {
         // Its last chord is struck before the seconds are over, and most of it rings on after.
         let last = seconds - closing.lasting + 3.5;
         let mut at = random.range(3., 6.);
-        let mut lines: Vec<Line> = vec![];
+        let mut lines: Vec<(Line, f32)> = vec![];
+        let mut missed = 0;
         for turn in 1.. {
             let mut line = self.line(self.part(turn, &mut random), turn);
             line.at = at;
-            let next = at + line.lasting - RING + self.manner.breath * random.range(0.5, 1.5);
+            // One answers another in the same breath, or lets it ring for a good while.
+            let waits = if random.share() < 0.45 {
+                random.range(0.05, 0.4)
+            } else {
+                random.range(1., 2.1)
+            };
+            let waits = (self.manner.breath * waits).min(7.);
+            let next = at + line.lasting - RING + waits;
+            // Where a whole line no longer fits, half of one may.
             if next > last {
-                break;
+                missed += 1;
+                if missed > 9 {
+                    break;
+                }
+                continue;
             }
-            lines.push(line);
+            lines.push((line, waits + 5.));
             at = next;
         }
-        // What time is left over goes between the lines.
-        let spare = (last - at).max(0.) / lines.len().max(1) as f32;
-        for (i, line) in lines.iter_mut().enumerate() {
-            line.at += spare * i as f32;
-        }
+        // What time is left over goes between them, the most of it to the long waits.
+        let spare = (last - at).max(0.) / lines.iter().map(|line| line.1).sum::<f32>();
+        let mut later = 0.;
+        let mut lines: Vec<Line> = lines
+            .into_iter()
+            .map(|(line, waits)| {
+                let at = line.at + later;
+                later += spare * waits;
+                Line { at, ..line }
+            })
+            .collect();
         lines.push(Line {
             at: last,
             ..closing
@@ -300,8 +321,48 @@ impl Tune {
         let grips = way.map(|i| &self.tuning.grips[i]);
         let mut wants = self.melody(part, turn, grips, &mut random);
         self.accompany(part, grips, &mut wants, &mut random);
+        if part != Part::Chimes {
+            self.murmur(grips, &mut wants, &mut drawn(self.stop, 300 + turn));
+        }
+        // Some say only the second half of what they might.
+        let half = 2. * self.bar as f32;
+        let short = turn > 1 && part != Part::Chimes && random.share() < 0.35;
+        if short {
+            wants.retain(|want| want.beat > half - 0.02);
+        }
         wants.sort_by(|a, b| a.beat.total_cmp(&b.beat));
-        let (acts, played) = self.perform(grips, &wants, &mut random);
+        if short {
+            // The note that the first on a string would have grown out of is not there.
+            let mut fresh = [true; 6];
+            for want in &mut wants {
+                if std::mem::take(&mut fresh[want.string]) && want.how.goes_on() {
+                    want.how = if self.glass && want.fret > 0. {
+                        How::Glass(0.)
+                    } else {
+                        How::Pick
+                    };
+                }
+            }
+        }
+        let (mut acts, mut played) = if short {
+            self.perform(
+                [grips[2], grips[2], grips[2], grips[3]],
+                &wants,
+                &mut random,
+            )
+        } else {
+            self.perform(grips, &wants, &mut random)
+        };
+        if short {
+            let struck = |act: &&Act| matches!(act.deed, Deed::Pluck(_));
+            let first = acts.iter().filter(struck).map(|act| act.at);
+            let early = (first.fold(f32::MAX, f32::min) - LEAD).clamp(0., played);
+            for act in &mut acts {
+                act.at = (act.at - early).max(0.);
+            }
+            played -= early;
+        }
+        fidget(&mut acts, &mut drawn(self.stop, 200 + turn));
         Line {
             at: 0.,
             acts,
@@ -325,7 +386,7 @@ impl Tune {
         let strays = if turn > 2 { 0.3 } else { 0. };
         // One slide says enough in a line; each after it is less likely.
         let mut slides = 1.;
-        let mut graces = 1.;
+        let mut graces = if turn < 2 { 1. } else { 0.4 };
         for (half, turn) in turns.into_iter().enumerate() {
             // The second half answers: it comes from elsewhere and ends sooner.
             let turns_back = half == 1 && random.share() < 0.3;
@@ -432,6 +493,7 @@ impl Tune {
                     loud,
                     under: false,
                     palmed: false,
+                    tune: true,
                 });
                 // Now and then another finger takes a third or a sixth below it along.
                 if strong && !low && how == How::Pick && random.share() < 0.45 {
@@ -447,6 +509,7 @@ impl Tune {
                         loud: 0.62 * loud,
                         under: false,
                         palmed: false,
+                        tune: false,
                     }));
                 }
             }
@@ -488,6 +551,7 @@ impl Tune {
                 loud: random.range(0.8, 1.05),
                 under: false,
                 palmed: false,
+                tune: true,
             });
             beat += [0.5, 1., 1., 1.5][random.count(0, 3)];
         }
@@ -520,6 +584,7 @@ impl Tune {
                             loud: random.range(0.36, 0.5),
                             under: true,
                             palmed: false,
+                            tune: false,
                         });
                     }
                 }
@@ -549,12 +614,13 @@ impl Tune {
                         loud,
                         under,
                         palmed: palms && under && string < 3,
+                        tune: false,
                     });
                 }
             };
             if ends {
                 // What the line ends on is spread, and left alone.
-                add(begin, root, random.range(0.66, 0.9), true);
+                add(begin, root, random.range(0.34, 0.86), true);
                 // Rolled, brushed with the thumb, taken all at once, or a finger at a time.
                 let (each, uneven) =
                     [(0.05, 0.05), (0.018, 0.006), (0., 0.012), (0.5, 0.06)][random.count(0, 3)];
@@ -575,9 +641,8 @@ impl Tune {
                 }
                 continue;
             }
-            // The first bass note is sure; after it, fewer.
-            if keeps || bar == 0 || random.share() < 0.93 {
-                add(begin, root, random.range(0.52, 0.76), true);
+            if keeps || random.share() < if bar == 0 && !bare { 0.72 } else { 0.94 } {
+                add(begin, root, random.range(0.36, 0.80), true);
             }
             // Now and then what lies over it is spread out after it.
             if !keeps && random.share() < 0.55 {
@@ -612,7 +677,7 @@ impl Tune {
                         };
                         (string, random.range(0.42, 0.62))
                     };
-                    if beat % 2 == 1 && random.share() < 0.6 {
+                    if beat % 2 == 1 && random.share() < 0.42 {
                         // A light brush over the thin strings, up as often as down.
                         let mut thin: Vec<_> = (3..6).filter(|s| grip.frets[*s] >= 0).collect();
                         if random.share() < 0.5 {
@@ -638,6 +703,7 @@ impl Tune {
                         loud: random.range(0.44, 0.58),
                         under: true,
                         palmed: palms,
+                        tune: false,
                     });
                 }
             } else {
@@ -676,14 +742,56 @@ impl Tune {
                     }
                 }
             }
+            // It gives way to the tune.
+            walk.retain(|step| {
+                !wants.iter().any(|want| {
+                    !want.under && want.string == step.string && (want.beat - step.beat).abs() < 0.6
+                })
+            });
             wants.extend(walk);
+        }
+    }
+
+    /// Where nothing is played for a while the pulse goes on under the breath: a string of the grip
+    /// is barely touched.
+    fn murmur(&self, grips: [&Grip; 4], wants: &mut Vec<Want>, random: &mut Random) {
+        let share = 0.42 + 0.5 * self.manner.fill;
+        for half in 1..6 * self.bar {
+            let beat = 0.5 * half as f32;
+            let grip = grips[half / (2 * self.bar)];
+            let busy = |want: &Want| (-0.4..0.9).contains(&(beat - want.beat));
+            let weight = if half % 2 == 0 { 1. } else { 0.45 };
+            if wants.iter().any(busy) || random.share() > share * weight {
+                continue;
+            }
+            // The thumb goes on by itself, and nobody touches a string that still sings.
+            let within = if half % 2 == 0 { 0..3 } else { 2..6 };
+            let sings =
+                |s: usize| (wants.iter()).any(|w| w.string == s && (w.beat - beat).abs() < 2.);
+            let free: Vec<usize> = within
+                .filter(|s| grip.frets[*s] >= 0 && !sings(*s))
+                .collect();
+            if free.is_empty() {
+                continue;
+            }
+            let string = *pick(&free, random);
+            wants.push(Want {
+                beat,
+                string,
+                fret: grip.frets[string] as f32,
+                how: How::Pick,
+                loud: random.range(0.17, 0.38),
+                under: true,
+                palmed: false,
+                tune: false,
+            });
         }
     }
 
     /// Turns what is wanted into what two hands do, and tells how long until the last of it.
     fn perform(&self, grips: [&Grip; 4], wants: &[Want], random: &mut Random) -> (Vec<Act>, f32) {
         let beats = 4 * self.bar;
-        let beat_of = 60. / self.manner.pace * random.range(0.93, 1.09);
+        let beat_of = 60. / self.manner.pace * random.range(0.88, 1.12);
         // No line is touched as the one before it was.
         let mood = random.range(0.88, 1.10);
         // Where each quarter of a beat falls. The pace wanders, leans on into the middle of the
@@ -743,6 +851,8 @@ impl Tune {
         let mut last: [Option<usize>; 2] = [None; 2];
         // Where the finger that holds the melody was, and when.
         let mut led = (0_usize, 0_f32, f32::MIN);
+        // Whether the last note on each string was one of the tune.
+        let mut sung = [false; 6];
         let mut treads = 0.45;
         // When a string was last heard under a finger that went along it, and how long the hand thought
         // about the last note of the melody.
@@ -752,7 +862,7 @@ impl Tune {
         let mut squeaks = random.range(0.2, 1.);
         for (i, want) in wants.iter().enumerate() {
             let within = ((want.beat / self.bar as f32) as usize).min(3);
-            let mut at = when(want.beat) + 0.011 * (random.noise() + random.noise());
+            let mut at = when(want.beat) + 0.014 * (random.noise() + random.noise());
             at += if want.under {
                 -random.range(0., 0.014)
             } else {
@@ -792,7 +902,7 @@ impl Tune {
                 at += random.range(0.03, 0.09);
             }
             at = at.max(struck[want.string] + 0.06);
-            let hard = mood * self.manner.loud * want.loud * random.range(0.65, 1.20);
+            let hard = mood * self.manner.loud * want.loud * random.range(0.52, 1.24);
             // The thin end of the thin strings is taken with care.
             let high = self.pitch(want.string, want.fret as i8) as f32;
             let hard = hard * (1. - 0.3 * ((high - 67.) / 10.).clamp(0., 1.));
@@ -807,21 +917,37 @@ impl Tune {
             };
             let string = want.string;
             // The thumb stops the string it leaves, or a finger comes up off the last note, though
-            // as often as not it is let ring.
+            // often enough it is let ring.
             let hand = want.under as usize;
-            let plays = want.under == (string < 3);
+            let plays = if want.under {
+                string < 3
+            } else {
+                want.tune && string > 2
+            };
             if let Some(left) = last[hand].filter(|left| plays && *left != string) {
                 let goes_on = wants[i..].iter().find(|want| want.string == left);
                 let still = want.beat < 3. * self.bar as f32
                     && struck[left] > at - 4.
                     && !goes_on.is_some_and(|want| want.how.goes_on());
-                let stops = if want.under { 0.55 } else { 0.15 };
-                if still && random.share() < stops && (want.under || held[left] > 0.) {
-                    let over = random.range(0.06, 0.8) * random.range(0.4, 1.);
+                let stops = if want.under { 0.7 } else { 0.6 };
+                if still
+                    && random.share() < stops
+                    && (want.under || (sung[left] && held[left] > 0.))
+                {
+                    // The thumb takes its time. The finger is wanted elsewhere.
+                    let (ahead, over, loud) = if want.under {
+                        let over = random.range(0.06, 0.8) * random.range(0.4, 1.);
+                        (random.range(-0.03, 0.09), over, hard)
+                    } else {
+                        let ahead = random
+                            .range(0.02, 0.30)
+                            .min(0.5 * (at - struck[left]).max(0.));
+                        (ahead, random.range(0.05, 0.20), 1.6 * hard)
+                    };
                     acts.push(Act {
-                        at: at - random.range(-0.03, 0.09),
+                        at: at - ahead,
                         string: left,
-                        deed: Deed::Lift { over, loud: hard },
+                        deed: Deed::Lift { over, loud },
                     });
                 }
             }
@@ -838,23 +964,26 @@ impl Tune {
             let anew = !matches!(want.how, How::Hammer | How::Pull | How::Slid);
             if anew && first != held[string] && at - struck[string] < 8. {
                 // It comes to rest on it, sooner or later, and is heard to.
-                let over = random.range(0.05, 0.14).min(0.35 * (at - struck[string]));
+                let over = random.range(0.035, 0.10).min(0.35 * (at - struck[string]));
                 let loud = 0.5 * hard * random.share();
-                push(at - 0.03 - over, Deed::Lift { over, loud });
+                push(at - 0.02 - over, Deed::Lift { over, loud });
             }
             let pluck = Pluck {
                 hard,
                 place: if want.under {
-                    random.range(0.12, 0.36)
+                    random.range(0.09, 0.42)
                 } else {
-                    random.range(0.11, 0.25)
+                    random.range(0.07, 0.33)
                 } - 0.03 * (self.manner.bright - 0.5),
-                flesh: if want.under {
-                    random.range(0.45, 0.85)
-                } else {
-                    FINGERS[string % 3]
-                } + if tender { 0.2 } else { 0. }
-                    + 0.24 * random.noise(),
+                flesh: (0.38 * random.noise()
+                    + if tender { 0.2 } else { 0. }
+                    + 0.3 * ((high - 62.) / 12.).clamp(0., 1.)
+                    + if want.under {
+                        random.range(0.25, 0.70)
+                    } else {
+                        FINGERS[string % 3]
+                    })
+                .clamp(0., 1.),
                 node: 1,
                 choked: if wrong {
                     random.range(0.15, 0.36)
@@ -866,11 +995,11 @@ impl Tune {
             };
             match want.how {
                 How::Pick => {
-                    push(at - 0.03, Deed::Stop { fret: want.fret });
+                    push(at - 0.02, Deed::Stop { fret: want.fret });
                     push(at, Deed::Pluck(pluck));
                 }
                 How::Harmonic(node) => {
-                    push(at - 0.03, Deed::Stop { fret: 0. });
+                    push(at - 0.02, Deed::Stop { fret: 0. });
                     push(
                         at,
                         Deed::Pluck(Pluck {
@@ -896,14 +1025,14 @@ impl Tune {
                         at,
                         Deed::Pull {
                             fret: want.fret,
-                            hard: 0.6 * hard,
+                            hard: (0.6 * hard).max(1.1 * FAINT),
                         },
                     );
                 }
                 How::Drawn(from) => {
                     let over = random.range(0.09, 0.32);
-                    if held[string] != from || at - struck[string] > 1.2 {
-                        push(at - 0.03, Deed::Stop { fret: from });
+                    if !sung[string] || held[string] != from || at - struck[string] > 1.2 {
+                        push(at - 0.02, Deed::Stop { fret: from });
                         push(at, Deed::Pluck(pluck));
                         at += random.range(0.05, 0.10);
                     }
@@ -916,9 +1045,11 @@ impl Tune {
                             glass: false,
                         },
                     );
+                    // It is there when the slide is over.
+                    at += over;
                 }
                 How::Grace(from) => {
-                    push(at - 0.03, Deed::Stop { fret: from });
+                    push(at - 0.02, Deed::Stop { fret: from });
                     push(at, Deed::Pluck(pluck));
                     let fret = want.fret;
                     let hard = 0.8 * hard;
@@ -926,10 +1057,10 @@ impl Tune {
                     push(at, Deed::Hammer { fret, hard });
                 }
                 How::Turn(above) => {
-                    push(at - 0.03, Deed::Stop { fret: want.fret });
+                    push(at - 0.02, Deed::Stop { fret: want.fret });
                     push(at, Deed::Pluck(pluck));
                     let up = at + random.range(0.08, 0.24);
-                    let hard = hard * random.range(0.35, 0.6);
+                    let hard = (hard * random.range(0.35, 0.6)).max(1.1 * FAINT);
                     push(up, Deed::Hammer { fret: above, hard });
                     let fret = want.fret;
                     at = up + random.range(0.06, 0.22);
@@ -961,6 +1092,7 @@ impl Tune {
                             after: random.range(0.05, 0.6),
                         },
                     );
+                    at += 0.02 + over;
                 }
                 How::Slid => {
                     let over = random.range(0.10, 0.28);
@@ -981,6 +1113,7 @@ impl Tune {
                             after: random.range(0.1, 0.5),
                         },
                     );
+                    at += 0.6 * over;
                 }
             }
             let long = wants
@@ -991,12 +1124,12 @@ impl Tune {
                 && !want.under
                 && want.fret > 0.
                 && long
-                && random.share() < 0.5
+                && random.share() < 0.35
             {
                 push(
                     at + 0.25,
                     Deed::Shake {
-                        cents: random.range(5., 12.),
+                        cents: random.range(3., 9.),
                         pace: random.range(4.4, 5.4),
                         after: 0.2,
                     },
@@ -1028,13 +1161,13 @@ impl Tune {
                     scraped = at;
                     // It sets out while the note it leaves still sounds, and is there in good time.
                     let over = random.range(0.12, 0.20 + 0.04 * far).min(0.4 * (at - when));
-                    let begins = at - over - random.range(0.02, 0.4 * (at - when));
+                    let begins = at - over - random.range(0.02, 0.09);
                     let begins = begins.max(when + 0.26);
                     struck[from] = f32::MIN;
                     let (string, loud) =
                         (from, (self.manner.loud * random.range(0.12, 0.26)).powi(2));
                     let quiets = Deed::Lift {
-                        over: 0.8 * over,
+                        over: 2. * over,
                         loud: 0.,
                     };
                     acts.push(Act {
@@ -1058,6 +1191,7 @@ impl Tune {
             }
             held[string] = want.fret;
             struck[string] = at;
+            sung[string] = want.tune;
         }
         settle(&mut acts);
         (acts, LEAD + falls[beats * PARTS])
@@ -1097,6 +1231,7 @@ fn change(
         if at - ahead < struck[string] + 0.25 {
             continue;
         }
+        let rings = at - ahead < struck[string] + 2.;
         let mut push = |deed: Deed| {
             acts.push(Act {
                 at: at - ahead,
@@ -1106,7 +1241,7 @@ fn change(
         };
         // A string sounds a little of itself when a finger leaves it, and when one comes down.
         if fret < held[string] && !soon && random.share() < 0.5 {
-            let hard = random.range(0.015, 0.06);
+            let hard = random.range(0.015, FAINT);
             push(Deed::Pull { fret, hard });
         } else if fret > held[string] && !soon && random.share() < 0.5 {
             let hard = random.range(0.015, 0.05);
@@ -1126,7 +1261,7 @@ fn change(
             struck[string] = f32::MIN;
         }
         // Skin drags along a wound string when the finger stays on it.
-        let drags = held[string] > 0. && fret > 0. && string < 4;
+        let drags = held[string] > 0. && fret > 0. && string < 4 && rings;
         if drags && !rubbed && random.share() < 0.45 {
             rubbed = true;
             push(Deed::Rub {
@@ -1141,38 +1276,89 @@ fn change(
     rubbed
 }
 
-/// No finger comes to rest on a string that has only just been struck, unless to strike it again.
+/// How hard a string sounds, at most, when a finger only leaves it or comes down on the way to a grip.
+pub const FAINT: f32 = 0.06;
+
+/// When an act sounds a note, and until when it is still on its way there.
+pub fn sounds(act: &Act) -> Option<(f32, f32)> {
+    match act.deed {
+        Deed::Pluck(_) => Some((act.at, act.at)),
+        Deed::Hammer { hard, .. } | Deed::Pull { hard, .. } if hard > FAINT => {
+            Some((act.at, act.at))
+        }
+        Deed::Glide { over, .. } => Some((act.at, act.at + over)),
+        _ => None,
+    }
+}
+
+/// No finger comes to rest on a string that has only just sounded a note or is still on its way to
+/// one, unless to strike it again.
 fn settle(acts: &mut Vec<Act>) {
-    let struck: Vec<(usize, f32)> = acts
+    let notes: Vec<Act> = acts
         .iter()
-        .filter(|act| matches!(act.deed, Deed::Pluck(_)))
-        .map(|act| (act.string, act.at))
+        .filter(|act| sounds(act).is_some())
+        .copied()
         .collect();
     acts.retain(|act| {
-        let fresh = |(string, at): &(usize, f32)| {
-            *string == act.string && (0. ..0.25).contains(&(act.at - at))
-        };
-        let again = |(string, at): &(usize, f32)| {
-            *string == act.string && (0. ..0.2).contains(&(at - act.at))
+        let mut on = notes.iter().filter(|note| note.string == act.string);
+        let fresh =
+            |note: &Act| sounds(note).is_some_and(|(from, to)| (from..to + 0.25).contains(&act.at));
+        let again = |note: &Act| {
+            matches!(note.deed, Deed::Pluck(_)) && (0. ..0.2).contains(&(note.at - act.at))
         };
         let rests = matches!(act.deed, Deed::Lift { .. });
-        !rests || struck.iter().any(again) || !struck.iter().any(fresh)
+        !rests || on.clone().any(again) || !on.any(fresh)
     });
 }
 
 /// How soft each of the three fingers is that pluck.
 const FINGERS: [f32; 3] = [0.50, 0.32, 0.42];
 /// Seconds before the first note, for the hands to settle, and after the last beat, to ring.
-const LEAD: f32 = 0.25;
+const LEAD: f32 = 1.1;
 const RING: f32 = 7.;
+
+/// A finger finds its string, or a palm turns on the wood, on the way from one note to the next and
+/// as softly as that is played. The rests are left alone.
+fn fidget(acts: &mut Vec<Act>, random: &mut Random) {
+    let mut struck: Vec<(f32, f32, usize)> = acts
+        .iter()
+        .filter_map(|act| match act.deed {
+            Deed::Pluck(pluck) => Some((act.at, pluck.hard, act.string)),
+            _ => None,
+        })
+        .collect();
+    struck.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for pair in struck.windows(2) {
+        let (gap, (at, hard, string)) = (pair[1].0 - pair[0].0, pair[1]);
+        if (0.25..1.2).contains(&gap) && random.share() < 0.4 {
+            let loud = 0.025 * hard * 10_f32.powf(random.range(-0.8, 0.3));
+            acts.push(Act {
+                at: at - gap * random.range(0.15, 0.7),
+                string,
+                deed: Deed::Stir { loud },
+            });
+        }
+    }
+}
 
 /// When the next line begins, the hand takes itself off the strings it needs.
 fn hush(line: &mut Line, at: f32, random: &mut Random) {
     for string in 0..6 {
-        let at = at + random.range(0., 0.3);
+        // One finger after another, the last of them only just before the first note.
+        let at = at + LEAD * random.range(0.25, 1.) - 0.1;
         if at + 0.8 < line.lasting {
             let over = random.range(0.25, 0.9);
-            let loud = 0.5 * random.share().powi(3);
+            // It is heard only where the string still rings.
+            let rings = line.acts.iter().any(|act| {
+                act.string == string
+                    && matches!(act.deed, Deed::Pluck(_))
+                    && (0. ..3.).contains(&(at - act.at))
+            });
+            let loud = if rings {
+                0.3 * random.share().powi(2)
+            } else {
+                0.
+            };
             let deed = Deed::Lift { over, loud };
             line.acts.push(Act { at, string, deed });
         }
