@@ -316,7 +316,7 @@ pub fn loudness(voice: Voice, phase: f32, epoch: f64) -> f32 {
             drifts * (0.25 + 0.75 * flow(phase)) * (1. - 0.88 * snow(phase))
         }
         Voice::Under => 0.55 * snow(phase),
-        Voice::Air => (0.05 + 0.09 * gust(epoch)) * (1. - 0.4 * snow(phase)),
+        Voice::Air => (0.04 + 0.05 * gust(epoch)) * (1. - 0.4 * snow(phase)),
         Voice::Crickets => {
             // They fall silent when the wind comes.
             let sing = round_the_year(phase, [0., 0., 0.9, 1., 0.12, 0., 0., 0.]);

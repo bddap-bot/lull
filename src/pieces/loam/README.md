@@ -49,17 +49,23 @@ modes of the box answer the pull on the bridge, each its own way in each ear, an
 room (`room.rs`) answers them.
 
 **The hands** (`player.rs`) are heard as much as the strings. The thumb keeps time under the tune
-through many lines, nearly all of them in spring, and walks up to the next chord. Where little is
-played it goes on under the tune, barely touching the strings. It mostly stops the bass string it
-leaves. Each pluck has its own place, hardness and share of nail: skin drags over the string, the
-flesh lets go, and the nail a moment after. The left hand hammers on, pulls off, slides, shakes, and
-squeaks along the wound strings when it changes grip, and often leaves a note as the next one needs
-its finger. The pace wanders, leans into the middle of a line and holds back at its end; a far grip
-comes late; about one line in six has a note that goes wrong.
+through nearly every line, though through fewer in winter, brushes the thin strings after the beat,
+and walks up to the next chord. Where little is played it goes on under the tune, barely touching
+the strings. It mostly stops the bass string it leaves. Thumb and fingers each strike the strings at
+a place and an angle that wander through a line; a soft stroke is dark and a hard one rings. Skin
+drags over the string, the flesh lets go, and the nail a moment after. The left hand hammers on,
+pulls off, slides, shakes, and squeaks along the wound strings when it changes grip. A finger often
+settles early on a string that still rings, and is heard to. The pace wanders, leans into the middle
+of a line and holds back at its end; a far grip comes late; about one line in six has a note that
+goes wrong.
 
-**The tune** (`tunes.rs`) stays for one stop of the year. Its tuning, capo, meter, chords and turns
-of melody come from the season and the stop's own number, so no two stops are alike. It goes by in
-lines of four bars, some of which say only the second half, never the same twice. One answers
+**The tune** (`tunes.rs`) comes back to one phrase all year: two steps up to a home note that is
+held, a leap over it, and a fall. After each jump it returns slowly on the thick strings, and it
+closes every stop. In between the player finds other phrases that lie well in the tuning, chords
+alone, harmonics, or a melody made up from the season. The phrases are written as tablature: beat,
+string from the lowest, fret, and how the note is come by; `waltzed` fits them to bars of three.
+Tuning, capo, meter and the order of things come from the season and the stop's own number. It goes
+by in lines of four bars, some of which say only the second half, never the same twice. One answers
 another in the same breath or lets it ring for a good while, and the last chord of the last line
 rings over the jump.
 
@@ -67,7 +73,7 @@ rings over the jump.
 |---|---|---|
 | thaw, spring | DADGAD | open, rising, quickest in spring, the thumb keeping time |
 | summer | open G | slow, some of it with a glass on the strings |
-| leaf fall | standard | unhurried, a bass that walks down under a tune that sinks |
+| leaf fall | standard | unhurried, A minor with a D major in it |
 | late fall | open D minor | the pace falls away |
 | winter | a fourth low | few notes, harmonics, the melody often on the thick strings, a slightly longer room |
 

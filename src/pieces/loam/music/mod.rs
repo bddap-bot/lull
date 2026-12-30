@@ -60,7 +60,7 @@ impl Take {
         const CEILING: f32 = 0.55;
         /// What a line comes to on the whole. One that strays from it is brought most of the way back.
         /// A season that is played softly is softer still.
-        const USUAL: f32 = 0.034;
+        const USUAL: f32 = 0.040;
         let usual = USUAL * (self.loud / 0.6).sqrt();
         let mut frames = guitar::play(&self.setup, &self.acts, self.lasting, rate).await;
         let count = frames.len();
@@ -121,11 +121,31 @@ mod tests {
             bright: 0.5,
             seed: 1,
         };
-        for (string, note, rate) in [
-            (0, 40., RATE),
-            (2, 50., RATE),
-            (5, 64., RATE),
-            (0, 40., 192_000.),
+        // What a finger did to the string is over when it has left.
+        let finger: [(f32, Deed); 3] = [
+            (0.05, Deed::Stop { fret: 4. }),
+            (
+                0.2,
+                Deed::Shake {
+                    cents: 30.,
+                    pace: 5.,
+                    after: 0.,
+                },
+            ),
+            (
+                0.6,
+                Deed::Pull {
+                    fret: 2.,
+                    hard: 0.3,
+                },
+            ),
+        ];
+        for (string, note, rate, finger) in [
+            (0, 40., RATE, &finger[..0]),
+            (2, 50., RATE, &[]),
+            (5, 64., RATE, &[]),
+            (0, 40., 192_000., &[]),
+            (2, 52., RATE, &finger),
         ] {
             let pluck = Pluck {
                 hard: 0.6,
@@ -134,13 +154,12 @@ mod tests {
                 node: 1,
                 choked: 0.,
             };
-            let deed = Deed::Pluck(pluck);
-            let act = Act {
-                at: 0.1,
-                string,
-                deed,
-            };
-            let frames = made(play(&setup, &[act], 4., rate));
+            let mut acts = vec![(0.1, Deed::Pluck(pluck))];
+            acts.extend(finger);
+            acts.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let acts = acts.into_iter().map(|(at, deed)| Act { at, string, deed });
+            let acts = acts.collect::<Vec<_>>();
+            let frames = made(play(&setup, &acts, 4., rate));
             // The pitch turns against its own phase by as much as it is off.
             let pitch = 440. * f32::exp2((note - 69.) / 12.);
             let turned = |from: f32| {
@@ -242,6 +261,40 @@ mod tests {
         let apart = slow.iter().zip(&fast).map(|(a, b)| (a - b).abs());
         let mean = apart.sum::<f32>() / slow.len() as f32;
         assert!(mean < 0.8, "{mean} dB apart");
+    }
+
+    #[test]
+    fn a_string_rings_as_long_on_every_device() {
+        let setup = Setup {
+            tuning: [40., 45., 50., 55., 59., 64.],
+            capo: 0.,
+            room: (0.8, 0.),
+            bright: 0.5,
+            seed: 3,
+        };
+        for string in 0..4 {
+            let level = |rate: f32| {
+                let pluck = Pluck {
+                    hard: 0.4,
+                    place: 0.17,
+                    flesh: 0.5,
+                    node: 1,
+                    choked: 0.,
+                };
+                let deed = Deed::Pluck(pluck);
+                let act = Act {
+                    at: 0.1,
+                    string,
+                    deed,
+                };
+                let frames = made(play(&setup, &[act], 2., rate));
+                let late = &frames[(1.2 * rate) as usize..(1.8 * rate) as usize];
+                let power = late.iter().flatten().map(|x| x * x).sum::<f32>();
+                10. * (power / late.len() as f32).log10()
+            };
+            let apart = level(24000.) - level(96000.);
+            assert!(apart.abs() < 0.8, "string {string}: {apart} dB");
+        }
     }
 
     #[test]
