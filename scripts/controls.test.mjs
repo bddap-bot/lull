@@ -40,8 +40,8 @@ const inChromium = () =>
     ],
   });
 
-async function open(browser, device, { url = address, piece = "dice", script } = {}) {
-  const context = await browser.newContext({ ...device, deviceScaleFactor: 1 });
+async function open(browser, device, { url = address, piece = "dice", script, deviceScaleFactor = 1 } = {}) {
+  const context = await browser.newContext({ ...device, deviceScaleFactor });
   const page = await context.newPage();
   page.on("pageerror", (error) => assert.fail(error));
   page.on("console", (message) => { if (message.type() === "error" && !message.text().startsWith("Ignored attempt to cancel a touchcancel event with cancelable=false")) assert.fail(message.text()); });
@@ -415,5 +415,96 @@ for (const engine of [chromium, webkit]) {
     await page.keyboard.press("Enter");
     await selected("Digit" + (1 + pieces.indexOf(next.toLowerCase())));
     assert.ok(await page.locator("#chooser").isHidden());
+  });
+}
+
+// Vale draws the landscape to the screen from texture unit zero. During a
+// dissolve it draws both sizes. Wait for the coarse layer to go away.
+function watchPictures() {
+  const gl = WebGLRenderingContext.prototype;
+  let unit = 0, screen = true, picture;
+  const sizes = new WeakMap();
+  window.paint = { allocations: 0, sizes: [] };
+  for (const method of ["activeTexture", "bindFramebuffer", "bindTexture", "texImage2D"]) {
+    const original = gl[method];
+    gl[method] = function (...args) {
+      if (method === "activeTexture") unit = args[0] - this.TEXTURE0;
+      if (method === "bindFramebuffer") screen = !args[1];
+      if (method === "bindTexture" && !unit) {
+        picture = args[1];
+        if (screen && sizes.has(picture)) paint.sizes.push(sizes.get(picture));
+      }
+      if (method === "texImage2D") {
+        paint.allocations++;
+        if (!unit && picture) sizes.set(picture, [args[3], args[4]]);
+      }
+      return original.apply(this, args);
+    };
+  }
+}
+
+// Count fine edges in the background before the browser discards the WebGL buffer.
+async function detail(page, frames, vale, pending = false) {
+  return page.evaluate(async ({ frames, vale, pending }) => {
+    const canvas = document.querySelector("canvas");
+    for (let frame = 1; frame <= frames; frame++) {
+      paint.sizes.length = 0;
+      await new Promise(requestAnimationFrame);
+      if (frame < (vale ? 3 : frames)) continue;
+      const { width, height } = canvas;
+      if (width !== innerWidth || height !== innerHeight) continue;
+      if (vale && (!paint.sizes.length || !paint.sizes.every(size => size?.[0] >= width && size[1] >= height))) continue;
+      const ctx = document.createElement("canvas").getContext("2d");
+      ctx.canvas.width = width;
+      ctx.canvas.height = height;
+      ctx.drawImage(canvas, 0, 0);
+      const { data } = ctx.getImageData(0, Math.floor(height / 6), width, Math.floor(height / 2));
+      let edges = 0;
+      for (let i = 5; i < data.length - 4; i += 4) {
+        if (Math.abs(data[i - 4] - 2 * data[i] + data[i + 4]) > 12) edges++;
+      }
+      return edges * 4 / data.length;
+    }
+    if (pending) return 0;
+    throw Error(`No finished picture in ${frames} frames at ${innerWidth}x${innerHeight}, layers ${JSON.stringify(paint.sizes)}`);
+  }, { frames, vale, pending });
+}
+
+for (const deviceScaleFactor of [2, 3]) {
+  test(`phone turns and browser bar resizes at DPR ${deviceScaleFactor}`, { timeout: 600000 }, async () => {
+    const portrait = { width: 320, height: 568 };
+    const landscape = { width: portrait.height, height: portrait.width };
+    const pieces = (await (await fetch(new URL("pieces", address))).text()).trim().split("\n");
+    const page = await open(await inChromium(), { viewport: portrait, isMobile: true, hasTouch: true }, {
+      piece: pieces[0], deviceScaleFactor, script: watchPictures,
+    });
+    const restarted = [];
+    for (const [index, piece] of pieces.entries()) {
+      await page.keyboard.press(String(index + 1));
+      await page.waitForFunction(i => document.querySelector(`#controls [data-index="${i}"]`).ariaPressed === "true", index);
+      const vale = piece === "vale";
+      const before = await detail(page, vale ? 2400 : 12, vale);
+      assert.ok(before > 0.0001, `${piece} initial detail ${before}`);
+      await page.setViewportSize(landscape);
+      const target = before * (vale ? 0.25 : 0.05);
+      const turned = await detail(page, vale ? 480 : 15, vale);
+      assert.ok(turned >= target, `${piece} turn: ${before} -> ${turned}`);
+      const allocations = await page.evaluate(() => paint.allocations);
+      await page.setViewportSize({ ...landscape, height: landscape.height + 3 });
+      const resized = await detail(page, 5, vale);
+      assert.ok(resized >= turned * (vale ? 0.5 : 0.05), `${piece} resize: ${turned} -> ${resized}`);
+      if (await page.evaluate(() => paint.allocations) !== allocations) restarted.push(piece);
+
+      // Change height throughout the return to portrait, including while tiles are rendering.
+      let back;
+      for (let step = 0; step < 32; step++) {
+        await page.setViewportSize({ ...portrait, height: portrait.height + (step % 2 ? 81 : 0) });
+        back = await detail(page, 15, vale, true);
+        if (back >= target && step >= 7) break;
+      }
+      assert.ok(back >= target, `${piece} repeated resizes: ${before} -> ${back}`);
+      await page.setViewportSize(portrait);
+    }
+    assert.deepEqual(restarted, [], "small resizes restarted painting");
   });
 }

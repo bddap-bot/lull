@@ -60,8 +60,55 @@ impl Drop for Canvas {
     }
 }
 
-pub fn begin_screen() {
+const BAR_HEIGHT: u32 = 80;
+
+fn browser() -> bool {
+    cfg!(target_arch = "wasm32") && !crate::screensaver()
+}
+
+/// Smallest window height that can still show this picture.
+pub fn minimum_height(height: u32) -> u32 {
+    if browser() {
+        height.saturating_sub(2 * BAR_HEIGHT)
+    } else {
+        height
+    }
+}
+
+/// Leave room for the browser bars to slide without discarding a picture
+/// that takes many frames to make. Start large displays at their native size.
+pub fn picture_size(previous: Option<(u32, u32)>) -> (u32, u32) {
+    let (w, h) = window::screen_size();
+    let (w, h) = ((w as u32).max(16), (h as u32).max(16));
+    if !browser() || (previous.is_none() && w.min(h) >= 1000) {
+        return (w, h);
+    }
+    // Slide the margin just enough to include a new extreme. Recentering
+    // on every jump can exclude the other end of the same bar movement.
+    let side = |old: u32, now: u32, margin: u32| {
+        let nearest = old.clamp(now, now + 2 * margin);
+        if old.abs_diff(nearest) <= margin {
+            nearest
+        } else {
+            now + margin
+        }
+    };
+    match previous {
+        Some((width, height)) => (side(width, w, 24), side(height, h, BAR_HEIGHT)),
+        None => (w + 24, h + BAR_HEIGHT),
+    }
+}
+
+pub fn begin_screen((width, height): (u32, u32)) {
+    let (w, h) = window::screen_size();
+    let (width, height) = (width as i32, height as i32);
     context().begin_default_pass(PassAction::Nothing);
+    context().apply_viewport(
+        (w as i32 - width) / 2,
+        (h as i32 - height) / 2,
+        width,
+        height,
+    );
 }
 pub fn end() {
     context().end_render_pass();

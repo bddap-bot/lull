@@ -5,7 +5,7 @@ use lull::vale_audio::{loudness, voices, Score, Voice};
 use lull::vale_state::{country, gust, PEAK, RADIUS, REACH, SIDE, WALL, WATER, WIDE};
 use macroquad::experimental::coroutines::start_coroutine;
 use macroquad::miniquad::*;
-use macroquad::prelude::{screen_dpi_scale, screen_height, screen_width, vec3};
+use macroquad::prelude::vec3;
 use std::sync::{Arc, Mutex};
 
 /// The picture is developed three times, each finer than the last: the open sea of the ring, while
@@ -108,10 +108,11 @@ struct Picture {
     /// How far the next has come out over what is shown.
     risen: f32,
     veil: f32,
+    dissolve: f32,
     clouds: Clouds,
 }
 impl Picture {
-    fn new(size: (u32, u32), veil: f32, now: f64) -> Self {
+    fn new(size: (u32, u32), previous: Option<&Self>, now: f64) -> Self {
         let pictures = std::array::from_fn(|_| {
             let picture = Canvas::new(size, FilterMode::Linear, false);
             picture.begin(Some([0.; 4]));
@@ -124,7 +125,9 @@ impl Picture {
             next: Some(Plate::new(0, size)),
             pace: Pace::new(),
             risen: 0.,
-            veil,
+            veil: previous.map_or(VEILS[0], |old| old.veil),
+            // Keep the opening dissolve, but bring back detail quickly after a turn.
+            dissolve: if previous.is_some() { 0.5 } else { 3. },
             clouds: Clouds {
                 pictures,
                 of: [now, now, now + CLOUDS_EVERY],
@@ -317,7 +320,11 @@ const mat2 LIE=mat2({cos:?},{sin:?},{:?},{cos:?});
             return;
         };
         let country = self.country.unwrap_or(self.sea);
-        let (_, across) = STEPS[next.step];
+        // A tile on a small canvas should still do a frame's worth of work
+        // on a slow renderer. Keep the original upper bound on tile size at HD.
+        let (w, h) = next.lit.size;
+        let across = ((w as f32 * h as f32).sqrt() / 40.).ceil() as usize;
+        let across = across.min(STEPS[next.step].1);
         let whole = across * across;
         let aspect = picture.size.0 as f32 / picture.size.1 as f32;
         if next.done > 0 && next.done < whole * 2 {
@@ -348,7 +355,7 @@ const mat2 LIE=mat2({cos:?},{sin:?},{:?},{cos:?});
             }
         }
         if next.done == whole * 2 {
-            picture.risen += dt / 3.;
+            picture.risen += dt / picture.dissolve;
         }
         if picture.risen >= 1. || (picture.shown.is_none() && next.done == whole * 2) {
             picture.shown = picture.next.take();
@@ -405,21 +412,15 @@ const mat2 LIE=mat2({cos:?},{sin:?},{:?},{cos:?});
                 ));
             }
         }
-        let scale = screen_dpi_scale();
-        let size = [screen_width(), screen_height()].map(|side| ((side * scale) as u32).max(16));
-        let size = (size[0], size[1]);
-        if self
-            .picture
-            .as_ref()
-            .is_none_or(|picture| picture.size != size)
-        {
-            let veil = self.picture.as_ref().map_or(VEILS[0], |old| old.veil);
-            self.picture = Some(Picture::new(size, veil, self.seconds));
+        let previous = self.picture.as_ref().map(|picture| picture.size);
+        let size = gpu::picture_size(previous);
+        if previous != Some(size) {
+            self.picture = Some(Picture::new(size, self.picture.as_ref(), self.seconds));
         }
         self.develop(dt, took);
         self.gather();
 
-        gpu::begin_screen();
+        gpu::begin_screen(size);
         let picture = self.picture.as_ref().unwrap();
         let clouds = &picture.clouds;
         let t = self.seconds;

@@ -6,7 +6,7 @@ use lull::ember_state::{
     RADIUS, SPARKS, STAGES, STEPS,
 };
 use macroquad::miniquad::*;
-use macroquad::prelude::{screen_dpi_scale, screen_height, screen_width, vec3, Vec3};
+use macroquad::prelude::{vec3, Vec3};
 use std::f32::consts::PI;
 
 /// Seconds the smoke has had to climb before anyone looks.
@@ -57,7 +57,8 @@ impl Easel {
     fn new((w, h): (u32, u32), begun: f64) -> Self {
         let canvas =
             |by: u32, filter| Canvas::new(((w / by).max(1), (h / by).max(1)), filter, false);
-        let half = h.div_ceil(1080).max(1) * 2;
+        // Extra room for browser bars must not halve the motif resolution.
+        let half = gpu::minimum_height(h).div_ceil(1080).max(1) * 2;
         Self {
             ground: Canvas::new(
                 ((w / half).max(1), (h / half).max(1)),
@@ -528,14 +529,9 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
         }
         self.burn();
         gpu::flush();
-        let scale = screen_dpi_scale();
-        let size = [screen_width(), screen_height()].map(|side| (side * scale) as u32);
-        let size = (size[0].max(16), size[1].max(16));
-        if self
-            .easel
-            .as_ref()
-            .is_none_or(|easel| easel.painting.size != size)
-        {
+        let previous = self.easel.as_ref().map(|easel| easel.painting.size);
+        let size = gpu::picture_size(previous);
+        if previous != Some(size) {
             let easel = Easel::new(size, self.seconds);
             easel.painting.begin(Some([0.23, 0.17, 0.115, 0.2]));
             gpu::end();
@@ -640,7 +636,7 @@ const vec3 FIRE=vec3({:?},{:?},{:?});
             gpu::end();
         }
 
-        gpu::begin_screen();
+        gpu::begin_screen(size);
         let texel = [1. / size.0 as f32, 1. / size.1 as f32, f32::from(hdr)];
         self.finish
             .draw(&self.square, &[easel.painting.texture], &texel, 1);

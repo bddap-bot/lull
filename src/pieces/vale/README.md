@@ -69,5 +69,7 @@ slow open chord comes every quarter minute or so.
 ## Limits
 
 Trees on the slopes across the lake are a texture of trees. Clouds drift and do not grow. In a wide
-window the far parts of the map repeat, though they are bent and warped apart. When the
-window changes size the picture is made anew, soft for a second or two and without clouds for as long.
+window the far parts of the map repeat, though they are bent and warped apart.
+Small changes in a browser window crop or reveal the edges while the picture keeps developing.
+A turn or a larger change starts a new view. The hills come into focus in stages and the clouds
+return as the sky fills in. How long this takes depends on the renderer.
