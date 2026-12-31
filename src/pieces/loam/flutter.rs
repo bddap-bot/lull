@@ -136,7 +136,7 @@ mod tests {
     #[test]
     fn butterflies_fly_when_it_is_warm() {
         let mut seen = [0; 12];
-        for i in 0..12 * 150 * 8 {
+        for i in 0..12 * STAY as u64 * 6 {
             let now = 1_800_000_000. + i as f64;
             let Some(one) = Butterfly::at(now) else {
                 continue;

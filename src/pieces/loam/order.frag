@@ -19,14 +19,14 @@ vec2 risen(vec2 at,vec2 off) {
 }
 // Whether what the last ray met is part of a mushroom.
 bool fungal(float stuff) { return stuff==CAP||stuff==GILL||stuff==STEM||stuff==BRACKET||stuff==WART; }
-// That, how far what is here nods in the wind, and when it takes its place as the ground turns to that
-// of this stop, in 0..1: each leaf by itself, and what is wide in patches. A mushroom goes whole, and
-// makes room for itself when it has grown: its moment is its own at every stop, kept below zero where
-// others keep how far they nod.
+// That, and when what is here takes its place as the ground turns to that of this stop, in 0..1: each
+// leaf by itself, and what is wide in patches. A mushroom goes whole, and makes room for itself when
+// it has grown: its moment is its own at every stop, and kept below zero in the second channel, which
+// is zero for all else.
 void main() {
- vec2 new_=risen(At,vec2(0)); float bends=0.0,turns=0.5;
+ vec2 new_=risen(At,vec2(0)); float own=0.0,turns=0.5;
  if(new_.x>0.0) {
-  bends=-max(fract(fetch(Tops,Things+Thing*4.0+3.0,TOP_ROWS).w),0.01);
+  own=-max(fract(fetch(Tops,Things+Thing*4.0+3.0,TOP_ROWS).w),0.01);
   // The ground turns before that comes up, if it is ever seen.
   if(Layer>0.5) { Without=true; risen(At,vec2(0)); Without=false; }
  }
@@ -40,8 +40,8 @@ void main() {
   // The snow on one goes with it.
   if(fungal(stuff)||(stuff==SNOW&&(kept.w>=1.0||kept.z<0.0))) {
    turns=fract(kept.w);
-   if(new_.x==0.0) bends=-max(turns,0.01);
-  } else if(new_.x==0.0&&(stuff==GREEN||stuff==PETAL)) bends=clamp(dot(fetch(Tops,Things+Thing*4.0+1.0,TOP_ROWS),vec4(p,1))/STEPS*1.8,0.0,1.0);
+   if(new_.x==0.0) own=-max(turns,0.01);
+  }
  }
  // One of the stop before, and all that the lens spread it over.
  // How far that is, only the picture before would know: looked for close by, and as far as most are spread.
@@ -59,5 +59,5 @@ void main() {
   float turn=float(k)*0.7853982; vec2 off=vec2(cos(turn),sin(turn))*1.2;
   when=risen(At+off/Size,off).x;
  }
- gl_FragColor=vec4(when,bends,turns,new_.y);
+ gl_FragColor=vec4(when,own,turns,new_.y);
 }

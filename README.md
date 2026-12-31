@@ -29,7 +29,7 @@ on the inside of a ring world, whose far side climbs out of the haze and overhea
 drifting clouds, wind and birdsong.
 
 The seventh is **[Loam · Forest floor](src/pieces/loam/README.md)**: mushrooms, moss and a small
-creek under old trees, which go through the year in half an hour. A slowly path traced picture
+creek under old trees, which go through the year in forty minutes. A slowly path traced picture
 holds the running water, and a synthesized guitar plays to the season.
 
 ## Visit and controls

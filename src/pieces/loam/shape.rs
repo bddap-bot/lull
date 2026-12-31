@@ -22,6 +22,7 @@ pub enum Stuff {
     Nut = 12,
     Bracket = 13,
     Wart = 14,
+    Bell = 15,
     /// Not solid: rays go on through it.
     Water = 100,
 }
@@ -42,7 +43,7 @@ pub struct Point {
 #[derive(Clone, Default)]
 pub struct Shape {
     pub points: Vec<Point>,
-    /// Three points, and the number of the stuff, whose fraction tells one part from another.
+    /// Three points, and the number of the stuff, whose fraction tells one part from another, or how thick bark is.
     pub faces: Vec<([u32; 3], f32)>,
 }
 

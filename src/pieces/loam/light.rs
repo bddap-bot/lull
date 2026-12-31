@@ -232,7 +232,7 @@ pub fn light(stop: u64) -> Light {
         gold: mood.gold,
         moss: mood.moss,
         mist,
-        exposure: 1.18 - 0.46 * snow(year.phase) - 0.16 * mood.frost * (1. - snow(year.phase)),
+        exposure: 1.18 - 0.53 * snow(year.phase) - 0.16 * mood.frost * (1. - snow(year.phase)),
         ice: mood.ice,
         flow: (flow(year.phase) + 0.2 * c(8)).clamp(0., 1.),
     }

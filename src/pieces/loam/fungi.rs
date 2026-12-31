@@ -491,17 +491,44 @@ fn capped(kind: &Kind, old: f32, seed: u64) -> Shape {
     let thick = kind.thick * mix(1.35, 0.95, old);
     let wavy = 0.045 * old * (0.6 + c(4));
     let edge_drop = mix(0.22, 0.03, old);
+    // Something has been at the margin of most that have stood a while, and none is quite even.
+    let eaten = [70, 73, 76].map(|k| {
+        let much = if slim {
+            0.
+        } else {
+            0.26 * smoothstep(0.45, 1., old)
+        };
+        (
+            chance(seed, k) * TAU,
+            much * (1.7 * chance(seed, k + 1) - 0.7).max(0.),
+            0.12 + 0.16 * chance(seed, k + 2),
+        )
+    });
+    let own = chance(seed, 79) * 90.;
+    let uneven = if slim { 0.02 } else { 0.05 + 0.09 * old };
     let out = move |t: f32, turn: f32| {
         // Over the top of the cap, t from its middle to its margin.
         let a = t * PI * 0.5;
         let wave = wavy * ((turn * 3. + seed as f32).sin() + 0.6 * (turn * 5. + 2.).sin()) * t * t;
-        let r = a.sin().powf(0.92) * (1. + 0.05 * (turn * 2. + 1.).sin());
+        let bitten: f32 = eaten
+            .iter()
+            .map(|(at, deep, wide)| {
+                let off = (turn - at + PI).rem_euclid(TAU) - PI;
+                deep * (-(off / wide).powi(4)).exp()
+            })
+            .fold(0., f32::max);
+        let (sin, cos) = turn.sin_cos();
+        let lump = noise(t * cos * 2.3 + own, t * sin * 2.3 + own * 0.7) - 0.5;
+        let wave = wave + uneven * lump * smoothstep(0., 0.3, t);
+        let round = 1. + 0.05 * (turn * 2. + 1.).sin() + uneven * 0.6 * lump;
+        // A bite ends in a wall, which the gills stop at too.
+        let r = a.sin().powf(0.92).min(1. - bitten) * round;
         let y =
             high * a.cos().max(0.).powf(power) - dip * (1. - t * t) * 0.9 - edge_drop * t.powi(6)
                 + wave;
         (r, y)
     };
-    let round = 32;
+    let round = if slim { 32 } else { 56 };
     let mut shape = Shape::sheet(Stuff::Cap, round, 14, |u, v| {
         let turn = u.fract() * TAU;
         let t = (v / 0.88).min(1.);

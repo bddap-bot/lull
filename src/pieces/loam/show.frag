@@ -10,12 +10,10 @@ uniform vec3 Ahead;
 uniform vec4 Sway;
 uniform float Time;
 uniform vec4 Crop; // How much of each plate shows on this screen.
-uniform vec4 Wind; // Two swings, by the sine and cosine of each.
 uniform vec4 Air;  // Mist, exposure, the light of the day, how far the mist before the first picture has lifted.
 uniform sampler2D Sky;
 uniform highp sampler2D Lit;
 uniform sampler2D Stream; // The light of the creek, and how much sun there is on everything.
-uniform sampler2D Nods; // How far the wind moves what is round each spot.
 uniform sampler2D Flying; // Leaves and motes in the air, and how much of a pixel they cover.
 #ifdef PASSING
 uniform vec3 SunA;
@@ -28,7 +26,6 @@ uniform sampler2D SkyA;
 uniform highp sampler2D LitA;
 uniform sampler2D StreamA;
 uniform highp sampler2D Order;
-uniform sampler2D NodsA;
 #endif
 
 // How far off things are is not to be mixed over an edge, for in between is nothing.
@@ -90,16 +87,8 @@ vec3 mist(vec3 d,float grainy) {
  return Above*mix(0.05,0.26,up)*(0.65+0.7*drift)+Sunlight*shafts/12.0*mix(0.02,0.10,up);
 }
 
-// What bends nods all of a piece, each clump in its own time.
-vec2 nodding(sampler2D nods,vec2 at) {
- float much=texture2D(nods,at).g;
- float a=at.x*9.0+at.y*4.0,b=at.x*23.0-at.y*13.0+1.3;
- float swing=Wind.x*cos(a)+Wind.y*sin(a),shiver=Wind.z*cos(b)+Wind.w*sin(b);
- return at-much*vec2(swing+0.35*shiver,0.22*swing-0.30*shiver)*vec2(Lens.y/Lens.x,1);
-}
-
 void main() {
- vec2 at=nodding(Nods,0.5+(At-0.5)*Crop.xy);
+ vec2 at=0.5+(At-0.5)*Crop.xy;
  vec2 on=(at*2.0-1.0)*Lens.xy;
  vec3 d=normalize(Ahead+Right*on.x+Up*on.y);
  float speck=hash(gl_FragCoord.xy+fract(Time*7.13)*vec2(191.0,83.0));
@@ -119,7 +108,7 @@ void main() {
   }
  }
  if(gone<1.0) {
-  vec2 was=nodding(NodsA,0.5+(At-0.5)*Crop.zw);
+  vec2 was=0.5+(At-0.5)*Crop.zw;
   vec3 a=light(texture2D(SkyA,was),sunned(LitA,StreamA,was),creek(StreamA,was),d,SunA,SunlightA,AboveA,AirA.x,speck,flying);
   c=mix(a*AirA.y,c,gone);
  }

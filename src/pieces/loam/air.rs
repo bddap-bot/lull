@@ -415,7 +415,7 @@ impl Air {
         }
         let t = (now % 8192.) as f32;
         // What drifts is of one stop or of the next, so it fades between them.
-        let shown = turned.map_or(1., |turned| smoothstep(0., 0.25, (turned - 0.5).abs()));
+        let shown = turned.map_or(1., |turned| smoothstep(0., 0.08, (turned - 0.5).abs()));
         let (plate, _) = before.filter(|_| !half).unwrap_or(after);
         for (kind, glow) in kinds(&plate.light, Year::of(plate.stop).phase, day) {
             let told: [f32; MOTE] = uniforms(&[&common, &kind, &[t, shutter as f32, glow, shown]]);

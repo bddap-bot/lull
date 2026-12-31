@@ -1,7 +1,7 @@
 //! What stands on the floor at each stop of the year, and the store of shapes it is made from.
 use super::fungi::{mushroom, Body, Home, AGES, KINDS};
 use super::ground::{self, along_log, breadth, course, height, level, log_skin, on_log, up, EYE};
-use super::grow::{self, TREES};
+use super::grow::{self, SPIRES, TREES};
 use super::shape::Shape;
 use super::tree::{tree, Bounds, Node};
 use lull::loam_state::{chance, events, snow, Happening, PASSAGE, STAY, STOPS};
@@ -165,6 +165,8 @@ pub struct Library {
     grasses: Range<usize>,
     sprouts: Range<usize>,
     flowers: Range<usize>,
+    /// Of each of `SPIRES`, `ALIKE` many.
+    foxgloves: Range<usize>,
     acorns: Range<usize>,
     cones: Range<usize>,
     /// Deep snow, and what lies on the fallen trunk, each rock, and what fungi there are in winter.
@@ -177,6 +179,15 @@ pub struct Library {
     /// Of each kind, its ages, and of each age so many.
     fungi: usize,
 }
+/// Where foxgloves stand, and how large.
+const FOXGLOVES: [(f32, f32, f32); 6] = [
+    (-3.0, 18.2, 0.95),
+    (-3.7, 19.6, 1.05),
+    (-2.8, 21.2, 1.1),
+    (4.0, 23.6, 1.05),
+    (3.2, 22.6, 0.85),
+    (-9.4, 18.2, 0.8),
+];
 const CURLS: usize = 5;
 const ALIKE: usize = 2;
 /// The kinds that stand through the snow.
@@ -305,6 +316,12 @@ impl Library {
                 .many(5, |i| grow::sprout(i + 1, 3 + i % 4, 1.1 + 0.25 * i as f32))
                 .await,
             flowers: making.many(4, |i| grow::windflower(i + 1)).await,
+            foxgloves: making
+                .many(SPIRES.len() * ALIKE, |i| {
+                    let (spire, own) = (i as usize / ALIKE, i as usize % ALIKE);
+                    grow::foxglove(own as u64 + 1, SPIRES[spire])
+                })
+                .await,
             acorns: making.many(4, |i| grow::acorn(i + 1)).await,
             cones: making.many(2, |i| grow::cone(i + 1)).await,
             drift: making
@@ -737,6 +754,37 @@ impl Scatter<'_> {
                 );
             }
         }
+        // Which of `SPIRES` they have come to, how yellow it is, and where they stand.
+        let foxgloves = [
+            None,
+            Some(0),
+            Some(1),
+            Some(2),
+            Some(3),
+            Some(4),
+            Some(4),
+            None,
+            None,
+            None,
+            None,
+            None,
+        ];
+        for (i, (x, away, scale)) in FOXGLOVES.into_iter().enumerate() {
+            let k = 76_000 + i as u64;
+            let at = vec3(x, height(x, away) - 0.04, -away);
+            // Theirs all year, or what stands there at one stop would be gone at the next.
+            self.taken.push((at, 1.1 * scale, u64::MAX));
+            if let Some(spire) = foxgloves[season] {
+                self.put(
+                    l.foxgloves.start + spire * ALIKE + i % ALIKE,
+                    at,
+                    // Their bells hang toward the light, which is about where the eye is.
+                    Quat::from_rotation_y((chance(k, 0) - 0.5) * 1.1),
+                    scale * [0.7, 0.92, 1., 1., 1.][spire],
+                    [[0.1, 0., 0., 0.1, 0.6][spire], chance(k, 1), chance(k, 2)],
+                );
+            }
+        }
         let mut beds = |from: &Range<usize>,
                         slots: Range<u64>,
                         share: f32,
@@ -851,7 +899,12 @@ impl Scatter<'_> {
         let mut troops = Vec::new();
         for year in [self.now.year.wrapping_sub(1), self.now.year] {
             for (which, kind) in KINDS.iter().enumerate() {
-                let count = (kind.common * (6. + 6. * chance(year * 50 + which as u64, 60))) as u64;
+                // Each year has its own: a few kinds in numbers, not a few of every kind.
+                let own = year * 50 + which as u64;
+                if which > 0 && !kind.wintry && chance(own, 64) > 0.62 {
+                    continue;
+                }
+                let count = (kind.common * (8. + 7. * chance(own, 60))) as u64;
                 for troop in 0..count {
                     let slot = year.wrapping_mul(2000) + which as u64 * 60 + troop;
                     let c = |k: u64| chance(slot, k);
@@ -910,7 +963,7 @@ impl Scatter<'_> {
             seed: [0.5; 3],
             rises: None,
         };
-        let up = mix(-0.40, 0.30, deep);
+        let up = mix(-0.40, 0.46, deep);
         if deep > 0.5 {
             self.things.push(flat(l.log_snow, 0.));
             for i in 0..self.things.len() {

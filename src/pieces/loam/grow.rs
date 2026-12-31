@@ -592,3 +592,124 @@ pub fn cone(seed: u64) -> Shape {
     }
     shape
 }
+
+/// How far on a foxglove is.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Spire {
+    /// Its leaves only, close to the ground.
+    Leaves,
+    /// So much of its spire is over, and up to so much of it is open.
+    Blooms(f32, f32),
+    /// Dry, with what holds its seed.
+    Seeds,
+}
+/// From the first leaves to the seed.
+pub const SPIRES: [Spire; 5] = [
+    Spire::Leaves,
+    Spire::Blooms(0., 0.45),
+    Spire::Blooms(0.12, 0.80),
+    Spire::Blooms(0.55, 1.),
+    Spire::Seeds,
+];
+
+/// One bell along z, its lower lip toward -y.
+fn bell(long: f32, wide: f32) -> Shape {
+    Shape::sheet(Stuff::Bell, 18, 11, |u, v| {
+        let (sin, cos) = (u.fract() * TAU).sin_cos();
+        let flare = smoothstep(0.80, 1., v);
+        // Four lobes, of which the lowest stands out.
+        let lobe = 1. + flare * (0.07 * (4. * u * TAU).cos() + 0.15 * (-sin).max(0.).powi(2));
+        let r = wide * (0.30 + 0.58 * smoothstep(0.05, 0.42, v) + 0.10 * v + 0.20 * flare) * lobe;
+        let out = v * long * (1. + 0.13 * flare * (-sin).max(0.));
+        vec3(r * cos, r * sin * 0.92 - 0.10 * long * v * v, out)
+    })
+}
+
+/// A foxglove: large soft leaves close to the ground, and bells down one side of a spire.
+pub fn foxglove(seed: u64, spire: Spire) -> Shape {
+    let c = |k: u64| chance(seed * 977 + 5, k);
+    let mut shape = Shape::default();
+    let leaf = |long: f32, k: u64| {
+        Shape::sheet(Stuff::Green, 8, 18, |u, v| {
+            let x = (0.5 - u) * 2.;
+            let wide =
+                0.24 * long * (v * PI * 0.96 + 0.06).sin().powf(0.8) * smoothstep(-0.1, 0.45, v);
+            // It arches over, puckered between its veins.
+            let pucker = 0.022 * (v * 30. - x.abs() * 6.).sin() * x.abs();
+            let arch = 0.66 * v - (0.50 + 0.30 * c(k)) * v * v;
+            vec3(
+                x * wide.max(0.02),
+                arch * long + 0.30 * wide * x * x + pucker * long,
+                v * long * 0.92,
+            )
+        })
+    };
+    let leaves = 9;
+    for i in 0..leaves {
+        let turned = Quat::from_rotation_y(i as f32 * 2.399 + c(1));
+        let long = 1.15 + 0.75 * c(10 + i);
+        let from = turned * vec3(0., 0.02, 0.05);
+        shape.add(
+            &leaf(long, 30 + i),
+            Mat4::from_rotation_translation(turned, from),
+        );
+    }
+    if spire == Spire::Leaves {
+        return shape;
+    }
+    let tall = 3.1 + 0.5 * c(2);
+    let lean = vec3(0.35 * (c(3) - 0.5), 0., 0.35 * (c(4) - 0.5));
+    let at = |v: f32| {
+        // The tip nods over while it grows.
+        let nod = 0.16 * smoothstep(0.86, 1., v).powi(2);
+        vec3(0., v * tall, nod) + lean * v * v * tall * 0.5
+    };
+    let dry = spire == Spire::Seeds;
+    let stalk = if dry { Stuff::Wood } else { Stuff::Green };
+    shape.add(
+        &Shape::tube(stalk, 8, 40, |v| (at(v), 0.055 - 0.040 * v), |_, _| 0.),
+        Mat4::IDENTITY,
+    );
+    if !dry {
+        for i in 0..5 {
+            let v = 0.06 + 0.065 * i as f32;
+            let turned = Quat::from_rotation_y(i as f32 * 2.399 + 2. * c(5));
+            let placed = Mat4::from_rotation_translation(turned, at(v));
+            shape.add(&leaf(0.95 - 0.13 * i as f32, 50 + i), placed);
+        }
+    }
+    let bells = 29;
+    for i in 0..bells {
+        let up = i as f32 / (bells - 1) as f32;
+        let from = at(0.37 + 0.615 * up);
+        // All round the stalk, and then drawn to the side of the light.
+        let round = (i as f32 * 2.399 + PI).rem_euclid(TAU) - PI;
+        let turned = Quat::from_rotation_y(round * 0.52 + 0.3 * (c(100 + i) - 0.5));
+        let size = 1. - 0.42 * up + 0.12 * (c(140 + i) - 0.5);
+        let (over, open) = match spire {
+            Spire::Blooms(over, open) => (over, open),
+            _ => (1.1, 1.1),
+        };
+        let grown = smoothstep(open + 0.30, open, up);
+        let green = if dry { Stuff::Nut } else { Stuff::Green };
+        let cup = |r: f32, long: f32| {
+            Shape::ball(green, 7, |_| 1.).moved(|p| vec3(p.x * r, p.y * r, p.z * long + long * 0.6))
+        };
+        let (droop, what) = if up < over {
+            // What is left when a bell has dropped.
+            (0.1, cup(0.055 * size, 0.10 * size))
+        } else if grown > 0.35 {
+            let mut what = bell(0.50 * size * grown, 0.125 * size * (0.55 + 0.45 * grown));
+            what.add(&cup(0.052 * size, 0.055 * size), Mat4::IDENTITY);
+            (0.42 + 0.35 * grown, what)
+        } else {
+            (-0.2, cup(0.030 + 0.05 * grown, 0.05 + 0.12 * grown))
+        };
+        let turned = turned * Quat::from_rotation_x(droop);
+        shape.add(
+            &what,
+            Mat4::from_rotation_translation(turned, from + turned * vec3(0., 0., 0.03)),
+        );
+    }
+    shape
+}

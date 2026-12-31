@@ -13,6 +13,17 @@ vec3 slope(vec3 p,float size) {
  return vec3(fractal3((p+vec3(e/size,0,0))*size).x,fractal3((p+vec3(0,e/size,0))*size).x,fractal3((p+vec3(0,0,e/size))*size).x)/e-h/e;
 }
 
+// How high bark stands, round and along its trunk: long plates that part and join again, cracked across.
+float plates(vec2 on,float thick) {
+ float a=on.x*6.28319; vec3 q=vec3(vec2(cos(a),sin(a))*thick*2.9,on.y*64.0);
+ vec2 bent=noise3(q*vec3(0.9,0.9,0.5)+11.0);
+ q.xy+=0.5*(bent-0.5);
+ float rift=abs(2.0*noise3(q*vec3(1.6,1.6,0.42)).x-1.0),side=abs(2.0*noise3(q*vec3(2.9,2.9,0.8)+5.0).y-1.0);
+ float across=abs(2.0*noise3(q*vec3(1.3,1.3,2.4)+23.0).x-1.0);
+ vec2 fine=fractal3(q*vec3(5.0,5.0,2.6)+3.0);
+ return smoothstep(0.02,0.42,rift)*(0.62+0.38*smoothstep(0.0,0.30,side))*(0.84+0.16*smoothstep(0.0,0.16,across))+0.42*(fine.x-0.5);
+}
+
 Met met(vec3 o,vec3 d) {
  Met m; m.at=o+d*T;
  vec4 a=fetch(Faces,Face*4.0,FACE_ROWS),b=fetch(Faces,Face*4.0+1.0,FACE_ROWS);
@@ -67,15 +78,21 @@ Met met(vec3 o,vec3 d) {
   m.through=m.color*vec3(0.9,1.0,0.5);
   m.gloss=0.35*wet; m.rough=0.35;
  } else if(s<3.5) { // Bark.
-  vec3 q=local*vec3(1,0.35,1);
-  vec2 g=fractal3(q*2.2),h=fractal3(local*vec3(9,3,9)),k=fractal3(local*vec3(23,9,23));
-  float crack=smoothstep(0.42,0.62,1.0-abs(2.0*g.x-1.0));
-  m.color=mix(vec3(0.17,0.145,0.115),vec3(0.040,0.032,0.026),crack)*(0.35+0.7*h.x+0.6*k.x);
+  // How its two measures grow over the face, to tell the slope of the plates.
+  float thick=fract(e.w)*4.0; vec2 to=two(e.x),by=two(e.y)-to,cy=two(e.z)-to;
+  vec3 k=cross(b.xyz,c.xyz),g=cross(c.xyz,k),q=cross(k,b.xyz); float area=dot(k,k)*lay.w;
+  vec3 round_=(by.x*g+cy.x*q)/area,along=(by.y*g+cy.y*q)/area;
+  round_=round_.x*x+round_.y*y+round_.z*z; along=along.x*x+along.y*y+along.z*z;
+  float high=plates(on,thick); vec2 step_=vec2(0.02/(6.28319*thick),0.02/64.0);
+  vec3 way=(plates(on+vec2(step_.x,0),thick)-high)/step_.x*round_+(plates(on+vec2(0,step_.y),thick)-high)/step_.y*along;
+  vec2 h=fractal3(local*vec3(9,5,9)),l=fractal3(local*23.0);
+  float top=smoothstep(0.10,0.80,high);
+  m.color=mix(vec3(0.036,0.027,0.020),mix(vec3(0.105,0.080,0.058),vec3(0.180,0.150,0.118),h.x),top)*(0.55+0.9*l.x);
   float lichen=smoothstep(0.57,0.64,fractal3(local*3.1+31.0).y+0.12*(h.y-0.5)+0.35*(noise3(local*0.6).x-0.62));
-  m.color=mix(m.color,vec3(0.21,0.24,0.18)*(0.6+0.6*h.y),lichen*0.6);
+  m.color=mix(m.color,vec3(0.21,0.24,0.18)*(0.6+0.6*h.y),lichen*0.6*smoothstep(0.35,0.75,high));
   float green=smoothstep(0.50,0.70,fractal3(p*0.7).x+0.22*n.y+0.12*Moss-0.012*max(p.y,0.0)*4.0);
-  m.color=mix(m.color,vec3(0.044,0.062,0.017)*(0.2+0.8*h.x+0.8*k.y),green*0.55*smoothstep(0.42,0.60,k.x+0.15*green));
-  n=bump(n,slope(local*vec3(1,0.4,1),4.0),0.30); n=bump(n,slope(local*vec3(1,0.6,1),15.0),0.16);
+  m.color=mix(m.color,vec3(0.044,0.062,0.017)*(0.2+0.8*h.x+0.8*l.y),green*0.75*smoothstep(0.38,0.56,l.x+0.15*green));
+  n=bump(n,way,0.16);
   m.gloss=0.25*wet; m.rough=0.4;
  } else if(s<4.5) { // Bare wood and twigs.
   vec2 g=fractal3(vec3(on.x*6.0,on.y*3.0,seed.z*9.0)),h=fractal3(p*14.0);
@@ -103,13 +120,20 @@ Met met(vec3 o,vec3 d) {
   m.color=mix(m.color,m.color*vec3(1.25,1.7,1.5),smoothstep(0.45,0.75,fractal3(local*1.6+seed.z*13.0).x)*0.6);
   float streak=fractal3(vec3(cos(on.x*6.2832)*9.0,sin(on.x*6.2832)*9.0,edge*2.0+seed.z*20.0)).x;
   m.color*=0.86+0.28*streak;
+  // Fibers from the middle out, and no two of one color.
+  float fiber=noise3(vec3(cos(on.x*6.2832)*31.0,sin(on.x*6.2832)*31.0,edge*3.0+seed.z*20.0)).x;
+  m.color*=(0.80+0.40*fiber)*(0.82+0.36*fract(seed.z*7.3));
   // Thin caps show their gills through the skin.
   if(under(seed.x).a>0.5) m.color*=1.0-0.45*smoothstep(0.35,0.9,edge)*smoothstep(-0.2,0.6,sin(on.x*176.0))-0.25*(1.0-smoothstep(0.0,0.35,edge));
   m.color=mix(m.color,m.color*vec3(0.55,0.45,0.38),smoothstep(0.55,0.78,h.y)*0.45);
   m.color=mix(m.color,vec3(0.07,0.048,0.03),smoothstep(0.58,0.74,fractal3(local*9.0+seed.z*50.0).x)*0.40);
   m.through=m.color*0.55*vec3(1.15,0.85,0.55)*smoothstep(0.1,0.9,edge);
-  n=bump(n,slope(local,5.0),0.05);
-  m.gloss=0.6*tint.a+0.30*wet; m.rough=mix(0.44,0.20,min(1.0,tint.a+0.4*wet));
+  // Crumbs of what they pushed up through cling to the top.
+  vec2 crumb=cells(local.xz*6.0+seed.z*17.0);
+  float dirt=step(crumb.y,0.22*(1.0-edge))*(1.0-smoothstep(0.16,0.24,crumb.x+0.10*(h.x-0.5)));
+  m.color=mix(m.color,mix(vec3(0.045,0.030,0.020),vec3(0.15,0.095,0.050),fract(crumb.y*41.0)),dirt); m.through*=1.0-dirt;
+  n=bump(n,slope(local,5.0),0.08); n=bump(n,slope(local,17.0),0.03);
+  m.gloss=(0.6*tint.a+0.30*wet)*(0.55+0.9*h.x)*(1.0-dirt); m.rough=mix(0.44,0.20,min(1.0,tint.a+0.4*wet));
  } else if(s<7.5) { // Gills.
   vec4 tint=under(seed.x);
   m.color=tint.rgb*(0.85+0.3*fract(on.x*37.0+seed.z));
@@ -139,9 +163,12 @@ Met met(vec3 o,vec3 d) {
   float glint=step(0.985,hash(floor(p.xz*60.0)+floor(p.y*60.0)));
   m.gloss=0.25+0.6*glint; m.rough=0.25;
  } else if(s<11.5) { // Petals.
-  m.color=mix(vec3(0.70,0.70,0.67),seed.x<0.5?vec3(0.80,0.74,0.80):vec3(0.30,0.26,0.62),0.6)*(0.70+0.30*on.y);
-  if(on.y<0.12) m.color=vec3(0.70,0.62,0.10);
-  m.through=m.color*0.5;
+  float line=smoothstep(0.55,1.0,abs(fract(on.x*5.0+0.4*on.y*(on.x-0.5))*2.0-1.0)),h=fractal3(vec3(on*vec2(4,7),seed.z*19.0)).x;
+  m.color=mix(vec3(0.66,0.65,0.62),seed.x<0.5?vec3(0.70,0.62,0.69):vec3(0.30,0.26,0.62),0.5)*(0.48+0.22*on.y+0.25*h);
+  m.color=mix(m.color,m.color*vec3(0.76,0.70,0.80),line*(1.0-0.6*on.y));
+  m.color=mix(m.color,vec3(0.36,0.42,0.16),0.6*(1.0-smoothstep(0.10,0.35,on.y)));
+  if(on.y<0.02) m.color=vec3(0.70,0.62,0.10);
+  m.through=m.color*0.75*(1.0-0.4*line);
  } else if(s<12.5) { // Nuts and husks.
   vec2 h=fractal3(local*8.0);
   m.color=mix(vec3(0.13,0.065,0.03),vec3(0.28,0.165,0.075),seed.x)*(0.6+0.7*h.x);
@@ -154,6 +181,20 @@ Met met(vec3 o,vec3 d) {
   if(behind||n.y<-0.2) m.color=vec3(0.62,0.57,0.47);
   n=bump(n,slope(vec3(on.x*2.0,on.y*6.0,seed.z),3.0),0.06);
   m.gloss=0.15+0.4*wet; m.rough=0.35;
+ } else if(s>14.5) { // The bells of a foxglove: on.x round them, their lower lip at three quarters, on.y out to it.
+  bool white=seed.y>0.80; float low=1.0-smoothstep(0.10,0.27,abs(on.x-0.75));
+  vec2 h=fractal3(vec3(on*vec2(5,4),seed.z*31.0));
+  vec3 deep=white?vec3(0.66,0.63,0.55):mix(vec3(0.42,0.070,0.27),vec3(0.52,0.130,0.38),seed.y);
+  m.color=mix(deep,mix(deep,vec3(0.74,0.66,0.66),0.55),low*0.7)*(0.75+0.5*h.x);
+  m.color=mix(m.color,vec3(0.52,0.55,0.34),0.5*(1.0-smoothstep(0.0,0.22,on.y)));
+  if(behind) { // Within: pale, with dark spots ringed with white along the lower side.
+   m.color=mix(m.color,vec3(0.76,0.69,0.70),0.35+0.5*low);
+   vec2 spot=cells(on*vec2(26,9)+seed.z*13.0); float here=low*step(0.25,spot.y)*smoothstep(0.15,0.35,on.y);
+   m.color=mix(m.color,vec3(0.80,0.76,0.75),here*(1.0-smoothstep(0.16,0.22,spot.x)));
+   m.color=mix(m.color,white?vec3(0.30,0.20,0.10):vec3(0.13,0.012,0.055),here*(1.0-smoothstep(0.05,0.09,spot.x)));
+  }
+  m.through=m.color*0.65;
+  m.gloss=0.12; m.rough=0.5;
  } else { // The rags of a veil.
   m.color=vec3(0.74,0.69,0.56)*(0.7+0.5*fractal3(local*14.0).x);
   m.through=m.color*0.3;
@@ -161,7 +202,9 @@ Met met(vec3 o,vec3 d) {
  // Snow that has only dusted things, or frost on what stands out.
  if(s<9.6||s>10.5) {
   float g=fractal3(p*3.0).x,h=fractal3(p*22.0).y;
-  float lies=smoothstep(-0.05,0.25,Weather.y*1.13-0.50+0.60*(n.y-0.4)+0.25*(g-0.5)+0.60*(h-0.5)-(s>0.5&&s<1.5?0.22:0.0));
+  // It slides off a leaf, first where that is thin.
+  float leaf=s>0.5&&s<1.5?0.26+0.34*smoothstep(0.3,1.0,abs(on.x-0.5)*2.0):0.0;
+  float lies=smoothstep(-0.05,0.25,Weather.y*1.13-0.50+0.60*(n.y-0.4)+0.25*(g-0.5)+0.60*(h-0.5)-leaf);
   lies*=step(0.001,Weather.y)*step(0.15,n.y)*step(wetline(p),p.y);
   m.color=mix(m.color,vec3(0.88,0.91,0.95),lies); m.through*=1.0-lies; m.gloss=mix(m.gloss,0.15,lies);
   // Frost is needles, thickest along the margins of leaves.

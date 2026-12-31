@@ -33,7 +33,7 @@ void main() {
  vec3 q=p-Eye; float far=dot(q,Ahead);
  float real=Kind.x*(0.6+0.8*seed.z)/far,blur=Lens.z*abs(far-Lens.w)/Lens.w/far,least=1.8*Lens.y*2.0/min(Size.y,1080.0);
  float wide=max(sqrt(real*real+blur*blur),least);
- Cover=min(1.0,real*real/(wide*wide));
+ Cover=min(1.0,real*real/(wide*wide))*(Kind.y>1.0?smoothstep(6.0,9.0,far):1.0);
  if(Times.z>0.0) wide*=7.0;
  // Drawn out by how far it falls while the shutter is open.
  float smear=fall*Times.y/far;

@@ -14,10 +14,11 @@ week of the same year.
 `Year::at(epoch)` gives
 
 - `phase`, in 0..1: 0 the first thaw, 0.25 high summer, 0.5 leaf fall, 0.75 deep winter. It holds
-  between jumps and moves only at one. The year stops at twelve places, `STAY` = 150 seconds at
-  each, so a year is half an hour.
+  between jumps and moves only at one. The year stops at twelve places, `STAY` = 200 seconds at
+  each, so a year is forty minutes.
 - `since` and `until`: seconds since the last jump and until the next. The picture passes from one
-  stop to the next in the first `PASSAGE` = 18 seconds after a jump.
+  stop to the next in the first `PASSAGE` = 60 seconds after a jump.
+- `passing()`, the phase for what is heard all the time: it goes over with the picture.
 - `stop`, which counts the jumps since the epoch, and `number()`, the year. Two years differ in
   whatever is drawn from these.
 
@@ -31,12 +32,12 @@ the right, `away` from 0 at the viewer's feet to 1 at the far end of the floor.
 
 ## The picture
 
-Nearly all of it holds still for two and a half minutes, so it has the time to be light carried
+Nearly all of it holds still for more than two minutes, so it has the time to be light carried
 through a real scene. What moves is drawn anew each frame inside it.
 
 **The scene** is triangles: `ground.rs` has the land, trunks and rocks, `grow.rs` leaves, moss, ferns
-and twigs, `fungi.rs` twenty kinds of mushroom at three ages, each with its months and whether it
-grows on earth or wood. `scene.rs` lays some fifteen thousand of them out for a stop. A leaf falls
+and twigs, `fungi.rs` twenty kinds of mushroom at three ages, each with its months, whether it
+grows on earth or wood, and years in which it stays away. `scene.rs` lays some fifteen thousand of them out for a stop. A leaf falls
 in one autumn, stays where it fell and rots there for most of a year; mushrooms stand for a few
 stops; the snow is a sheet laid lower as it thaws. Whatever is random is drawn from the stop or the
 year, so no two years are the same.
@@ -60,16 +61,15 @@ explains the difference.
 moment, spread as the lens has spread the colors it falls on (`sunned.frag`), and through the mist. The creek (`stream.rs`) runs on the graphics card: where the water goes
 and how fast is worked out once a stop from its bed and stones, then waves, foam, falling drops
 and floating leaves ride on that. Its skin bends the bed's layers, mirrors the fifth, and gathers the
-sun, so it has the light of the picture round it without a border. Ferns and grass nod by a map of
-what bends. Leaves on their way down, motes (`air.rs`) and the butterfly that comes by
+sun, so it has the light of the picture round it without a border. Nothing that grows sways: a
+still picture bent to and fro shows that it is one, and the sun through moving crowns is enough. Leaves on their way down, motes (`air.rs`) and the butterfly that comes by
 now and then while it is warm (`flutter.rs`) are drawn under the same sun, lens and depth.
 
 **The year.** The next picture develops out of sight in what time a frame has to spare, and is put
 together a band at a time in the last seconds of a stop. Before it, the same ground is developed for
 fewer turns without the mushrooms that are new there, if there is time. At the jump the sun runs
-over the floor and it grows dark, with fireflies about in summer. By the light of the moon the old
-picture gives way to that ground, each leaf and plant in its own moment, and the creek turns into
-its new run. New mushrooms come up on it in the dawn: each is cut out of the finished picture and
+over the floor and it grows dark, with fireflies about in summer. From dusk until dawn the old picture
+gives way to that ground, each leaf and plant in its own moment, and the creek turns into its new run. New mushrooms come up on it in the dawn: each is cut out of the finished picture and
 drawn taller every frame until it stands where it was developed (`rise.rs`), where the finished
 picture then takes over (`order.frag` has where and when).
 

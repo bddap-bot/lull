@@ -243,7 +243,6 @@ pub struct Develop {
     pub program: Program,
     pub finish: Program,
     pub order: Program,
-    pub spread: Program,
     pub textures: [TextureId; 5],
     pub things: f32,
     pub measured: [f32; 4],
@@ -297,30 +296,6 @@ impl Develop {
             },
         })
     }
-    /// Makes small and soft.
-    pub fn spreader() -> Program {
-        Program::new(Shader {
-            vertex: include_str!("square.vert"),
-            fragment: "#version 100
-precision highp float;
-varying vec2 At;
-uniform vec2 Texel;
-uniform sampler2D From;
-void main() {
- vec4 sum=vec4(0); float all=0.0;
- for(int y=-6;y<=6;y++) for(int x=-6;x<=6;x++) {
-  vec2 o=vec2(x,y)*0.5; float w=exp(-dot(o,o)*0.35);
-  sum+=w*max(texture2D(From,At+o*Texel),0.0); all+=w;
- }
- gl_FragColor=min(sum/all*1.6,1.0);
-}",
-            attributes: &[VertexAttribute::new("position", VertexFormat::Float2)],
-            instanced: false,
-            uniforms: &[("Texel", UniformType::Float2)],
-            textures: &["From"],
-            params: Default::default(),
-        })
-    }
     pub fn finisher() -> Program {
         Program::new(Shader {
             vertex: include_str!("square.vert"),
@@ -353,8 +328,6 @@ pub struct Plate {
     pub layers: [Canvas; LAYERS],
     pub order: Canvas,
     pub cuts: Vec<Cut>,
-    /// How far the wind moves what is round each spot, much smaller.
-    pub nods: Canvas,
     pub cells: Vec<f32>,
 }
 
@@ -366,7 +339,6 @@ pub struct Finishing {
 const BANDS: u32 = 12;
 /// The order is worked out by many rays through each pixel, so less of it at a time.
 const ORDER_BANDS: u32 = 60;
-const SMALLER: u32 = 8;
 /// Which layer is smoothed, in which pass of how many.
 const WORK: [(usize, usize, usize); 10] = [
     (0, 0, 4),
@@ -405,7 +377,6 @@ impl Finishing {
                 size,
                 layers: canvases(size),
                 order: Canvas::of_light(size),
-                nods: Canvas::of_light((size.0.div_ceil(SMALLER), size.1.div_ceil(SMALLER))),
                 cells,
                 cuts,
             },
@@ -437,16 +408,6 @@ impl Finishing {
             gpu::end();
         }
         self.band += 1;
-        if self.band < FILTERED + ORDER_BANDS {
-            return false;
-        }
-        let to = &self.plate.nods;
-        to.begin(None);
-        let told = [1. / to.size.0 as f32, 1. / to.size.1 as f32];
-        tools
-            .spread
-            .draw(&tools.square, &[self.plate.order.texture], &told, 1);
-        gpu::end();
-        true
+        self.band == FILTERED + ORDER_BANDS
     }
 }

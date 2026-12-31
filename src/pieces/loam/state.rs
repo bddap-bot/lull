@@ -3,11 +3,11 @@
 use crate::noise::{mix, smooth, smoothstep};
 
 /// Seconds the scene stays in one part of the year.
-pub const STAY: f64 = 150.;
+pub const STAY: f64 = 200.;
 /// Parts of the year it stops in.
 pub const STOPS: u64 = 12;
 /// Seconds after a jump in which the picture passes from one stop to the next.
-pub const PASSAGE: f64 = 18.;
+pub const PASSAGE: f64 = 60.;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Year {
@@ -38,6 +38,12 @@ impl Year {
             since: 0.,
             until: STAY,
         }
+    }
+    /// The phase as it goes over from that of the stop before while the picture does, for what is
+    /// heard all the time.
+    pub fn passing(&self) -> f32 {
+        let left = smoothstep(0.5, 0.1, (self.since / PASSAGE) as f32);
+        (self.phase - left / STOPS as f32).rem_euclid(1.)
     }
     pub fn number(&self) -> u64 {
         self.stop / STOPS
@@ -93,7 +99,7 @@ pub enum Happening {
     Drip,
     /// A leaf comes down, on the water if so.
     LeafLands { afloat: bool },
-    /// A mushroom comes up, which only the seconds after a jump see.
+    /// A mushroom comes up, which only a passage sees.
     Opens,
 }
 
@@ -190,6 +196,10 @@ mod tests {
             assert_eq!(first.phase, (stop % STOPS) as f32 / STOPS as f32);
             assert_eq!(Year::at(began + STAY).stop, first.stop + 1);
         }
+        let after = |since: f64| Year::at(NOW + since).passing();
+        assert_eq!(after(0.), 11. / 12.);
+        assert!((0.93..0.99).contains(&after(PASSAGE * 0.3)));
+        assert_eq!(after(PASSAGE * 0.5), 0.);
         for (stop, phase) in [(3, 0.25), (6, 0.5), (9, 0.75)] {
             assert_eq!(Year::at(NOW + stop as f64 * STAY).phase, phase);
         }

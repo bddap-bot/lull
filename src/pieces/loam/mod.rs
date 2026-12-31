@@ -50,7 +50,7 @@ const LATE: f32 = 40.;
 const ENOUGH: u32 = 160;
 /// Seconds before a jump by which the next picture has to be put together.
 const READY: f64 = 7.;
-/// Turns of the ground without its new mushrooms, which is seen by night and in the dawn.
+/// Turns of the ground without its new mushrooms, which is seen from dusk until the dawn.
 const GROUND: u32 = 48;
 /// So few will do for it once it has taken this many seconds.
 const GROUND_LATE: f32 = 25.;
@@ -66,7 +66,9 @@ const SETTLED: f32 = 0.4;
 const UNSEEN: f32 = 60.;
 /// How far a passage has got when dusk begins, when it is night, and when dawn begins and is over.
 const NIGHT: [f32; 4] = [0., 0.21, 0.46, 0.88];
-/// What share of the time in which the ground turns one leaf or stone takes.
+/// When the first leaf of the next stop's ground takes its place, and by when the last has.
+const TURNS: [f32; 2] = [0.10, NIGHT[2]];
+/// What share of that time one leaf or stone takes.
 const TURNING: f32 = 0.12;
 /// When the shadows of what comes up begin to lie round it, and when they are all there.
 const SHADED: [f32; 2] = [0.62, 0.95];
@@ -275,7 +277,8 @@ impl Pace {
         self.spend = (self.spend * (0.05 / dt).clamp(0.6, 1.6)).clamp(30_000., MOST_SPENT);
         self.spend
     }
-    /// While the creek runs: a share of each frame, and less as soon as frames come late.
+    /// While the creek runs: a share of each frame, and less as soon as frames come late. Late frames
+    /// never buy more time than one in time does.
     fn beside(&mut self, dt: f32) -> f32 {
         if dt > 0.004 {
             self.usual = dt.clamp(self.usual * 0.95, self.usual * 1.01).min(0.1);
@@ -285,7 +288,7 @@ impl Pace {
         } else {
             (self.ease * 1.004).min(1.)
         };
-        (self.rate.max(100_000.) * self.usual * SHARE * self.ease).min(MOST_SPENT)
+        (self.rate.max(100_000.) * self.usual.min(1. / 60.) * SHARE * self.ease).min(MOST_SPENT)
     }
 }
 
@@ -298,7 +301,7 @@ struct Tools {
     rise: Rise,
 }
 
-const SHOWN: usize = VIEW_FLOATS + LIGHT_FLOATS + 17;
+const SHOWN: usize = VIEW_FLOATS + LIGHT_FLOATS + 13;
 const PASSED: usize = SHOWN + 14;
 
 /// What shows the picture, and the mist before there is one.
@@ -333,7 +336,6 @@ uniform highp sampler2D Grain;
             ("Sway", UniformType::Float4),
             ("Air", UniformType::Float4),
             ("Crop", UniformType::Float4),
-            ("Wind", UniformType::Float4),
             ("Time", UniformType::Float1),
         ]);
         let shown = |define: &str, told: &[(&str, UniformType)], textures: &[&str]| {
@@ -350,7 +352,7 @@ uniform highp sampler2D Grain;
         let show = shown(
             "",
             &told,
-            &["Sky", "Lit", "Stream", "Dapples", "Grain", "Flying", "Nods"],
+            &["Sky", "Lit", "Stream", "Dapples", "Grain", "Flying"],
         );
         told.extend([
             ("SunA", UniformType::Float3),
@@ -363,8 +365,8 @@ uniform highp sampler2D Grain;
             &format!("#define PASSING\nconst float SOFT={SOFT:?},TURNING={TURNING:?};\n"),
             &told,
             &[
-                "Sky", "Lit", "Stream", "Dapples", "Grain", "Flying", "Nods", "SkyA", "LitA",
-                "StreamA", "Order", "NodsA",
+                "Sky", "Lit", "Stream", "Dapples", "Grain", "Flying", "SkyA", "LitA", "StreamA",
+                "Order",
             ],
         );
         Self {
@@ -413,8 +415,6 @@ const float WATER_FINE={:?};
 const float END={:?};
 const float STEPS={:?};
 const float WATER={:?};
-const float GREEN={:?};
-const float PETAL={:?};
 const float SOIL={:?},BARK={:?},ROCK={:?},SNOW={:?};
 const float CAP={:?},GILL={:?},STEM={:?},BRACKET={:?},WART={:?};
 const int BOUNCES=5;
@@ -437,8 +437,6 @@ float wetline(vec3 p) {{ return level(-p.z); }}
             scene::END,
             scene::STEPS,
             Stuff::Water.told(),
-            Stuff::Green.told(),
-            Stuff::Petal.told(),
             Stuff::Soil.told(),
             Stuff::Bark.told(),
             Stuff::Rock.told(),
@@ -473,7 +471,6 @@ float wetline(vec3 p) {{ return level(-p.z); }}
                 square: Mesh::square(),
                 program: Develop::program(&developing, true, "Dapples"),
                 finish: Develop::finisher(),
-                spread: Develop::spreader(),
                 order: Develop::program(
                     &format!("{world}{}", include_str!("order.frag")),
                     false,
@@ -531,8 +528,6 @@ float wetline(vec3 p) {{ return level(-p.z); }}
 struct Moment {
     /// How far the crowns' shadows have been moved, twice over.
     sway: [f32; 4],
-    /// How two swings of the wind stand, by the sine and cosine of each.
-    wind: [f32; 4],
     /// Seconds, begun again now and then where it does not show.
     time: f32,
 }
@@ -550,7 +545,6 @@ fn shown_as(
         &moment.sway,
         &air,
         &crop,
-        &moment.wind,
         &[moment.time],
     ])
 }
@@ -899,14 +893,6 @@ impl Loam {
                 swing(0.73, 1.4),
                 swing(0.91, 1.1),
             ],
-            wind: [(3.1, 0.0014, 0.0050), (7.9, 0.0005, 0.0011)]
-                .map(|(k, least, most)| {
-                    let (sin, cos) = (self.drift * k).sin_cos();
-                    [sin, cos].map(|x| x as f32 * (least + most * blowing))
-                })
-                .concat()
-                .try_into()
-                .unwrap(),
             time: (now % 4096.) as f32,
         };
         let (Some(shown), Some(tools)) = (&self.shown, &mut self.tools) else {
@@ -927,11 +913,11 @@ impl Loam {
                 let told: [f32; PASSED] = uniforms(&[&told, &[0.; PASSED - SHOWN]]);
                 self.front
                     .pass
-                    .draw(&self.front.square, &[grain; 12], &told, 1);
+                    .draw(&self.front.square, &[grain; 10], &told, 1);
                 gpu::end();
             }
             gpu::begin_screen(outer);
-            let seen = [grain, grain, grain, dapples, grain, grain, grain];
+            let seen = [grain, grain, grain, dapples, grain, grain];
             self.front.show.draw(&self.front.square, &seen, &told, 1);
             gpu::end();
             return;
@@ -976,7 +962,7 @@ impl Loam {
         let bare = bare.map(|room| &room.bare);
         let turned = passing.filter(|passing| passing.year);
         let turned = turned
-            .map(|passing| ((passing.passed - NIGHT[1]) / (NIGHT[2] - NIGHT[1])).clamp(0., 1.));
+            .map(|passing| ((passing.passed - TURNS[0]) / (TURNS[1] - TURNS[0])).clamp(0., 1.));
         let struck = tools.air.advance(now, dt, over, turned);
         tools.stream.flow_on(times, &struck, self.front.grain);
         let dawns = passing.is_some_and(|passing| passing.passed > NIGHT[2]);
@@ -1045,7 +1031,6 @@ impl Loam {
             self.front.dapples,
             self.front.grain,
             flying,
-            shown.nods.texture,
         ];
         gpu::begin_screen(outer);
         if let (Some(passing), Some((a, [sky, lit]))) = (passing, from) {
@@ -1054,7 +1039,6 @@ impl Loam {
                 lit.texture,
                 self.waters[1].texture,
                 shown.order.texture,
-                a.nods.texture,
             ]);
             let told: [f32; PASSED] = uniforms(&[
                 &told,
@@ -1081,4 +1065,16 @@ impl Loam {
         }
         gpu::end();
     }
+}
+
+#[test]
+fn a_card_that_others_need_is_left_to_them() {
+    let mut pace = Pace::new();
+    pace.rate = 5e7;
+    let mut after =
+        |seconds: f32, dt: f32| (0..(seconds / dt) as usize).fold(0., |_, _| pace.beside(dt));
+    let whole = after(5., 1. / 60.);
+    assert!(after(0.5, 1. / 30.) < 0.3 * whole);
+    assert!(after(60., 1. / 30.) < 1.01 * whole);
+    assert!(after(30., 1. / 60.) > 0.99 * whole);
 }

@@ -82,7 +82,7 @@ impl Sound {
         if slipped || (epoch - self.seen).abs() > 1. {
             self.unmake();
         }
-        let phase = Year::at(epoch).phase;
+        let phase = Year::at(epoch).passing();
         let cues = cues(self.seen.clamp(epoch - 0.25, epoch), epoch);
         let cues = cues.into_iter().map(|(_, cue)| cue).collect();
         self.floor

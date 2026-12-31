@@ -142,10 +142,27 @@ fn ridged(x: f32, y: f32) -> f32 {
     1. - (2. * fractal(x, y, 4) - 1.).abs() * 2.2
 }
 
+/// Tells the shader how to run bark along a tube so many points around: how far along it each
+/// point is, over `LENGTHS`, and in the faces' fraction a radius, over 4.
+fn barked(mut shape: Shape, around: usize, radius: f32) -> Shape {
+    const LENGTHS: f32 = 64.;
+    let row = around + 1;
+    // From the far end, where a trunk is round, so that the grain spreads out over its roots.
+    for i in (0..shape.points.len()).rev() {
+        shape.points[i].on[1] = shape.points.get(i + row).map_or(0., |next| {
+            next.on[1] + next.at.distance(shape.points[i].at) / LENGTHS
+        });
+    }
+    for (_, stuff) in &mut shape.faces {
+        *stuff += radius / 4.;
+    }
+    shape
+}
+
 /// A standing trunk, whose foot spreads into so many roots.
 pub fn trunk(radius: f32, tall: f32, roots: usize, seed: f32, fine: usize) -> Shape {
     let lean = vec3(0.04 * (seed * 7.1).sin(), 1., 0.04 * (seed * 3.3).cos());
-    Shape::tube(
+    let shape = Shape::tube(
         Stuff::Bark,
         fine,
         fine / 2,
@@ -172,7 +189,8 @@ pub fn trunk(radius: f32, tall: f32, roots: usize, seed: f32, fine: usize) -> Sh
             radius * (foot * (0.20 + (1.15 + below) * lobe) + toe)
                 + 0.17 * radius.sqrt() * (bark - 0.4)
         },
-    )
+    );
+    barked(shape, fine, radius)
 }
 
 /// A root that creeps over the ground from a foot, thinning.
@@ -185,13 +203,14 @@ pub fn root(from: Vec3, turn: f32, long: f32, thick: f32, seed: f32) -> Shape {
         let hump = 0.30 * (along * 1.3 + seed * 5.).sin() - 0.55 * v;
         vec3(x, height(x, away) + thick * hump, -away)
     };
-    Shape::tube(
+    let shape = Shape::tube(
         Stuff::Bark,
         22,
         90,
         |v| (path(v), thick * (1. - 0.85 * v) * (1. - v.powi(24))),
         |u, v| thick * 0.22 * (fractal(u * 7. + seed, v * long * 1.3, 3) - 0.5),
-    )
+    );
+    barked(shape, 22, thick)
 }
 
 /// From where to where the fallen trunk lies, and how thick it is.
@@ -236,6 +255,7 @@ pub fn log() -> Shape {
         let stripped = smoothstep(0.55, 0.62, fractal(c * 1.2 + v * 13., s * 1.2 + 3., 2));
         0.13 * (bark - 0.4) * (1. - stripped) - 0.10 * stripped
     });
+    shape = barked(shape, 120, LOG.2);
     // Its broken end.
     let (end, radius) = log_at(1.);
     let axis = (end - log_at(0.98).0).normalize();
