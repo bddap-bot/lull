@@ -7,7 +7,7 @@ use super::tree::{tree, Bounds, Node};
 use lull::loam_state::{chance, events, snow, Happening, PASSAGE, STAY, STOPS};
 use lull::noise::{fractal, mix};
 use lull::rest;
-use macroquad::prelude::{vec3, Mat4, Quat, Vec3};
+use macroquad::prelude::{vec2, vec3, Mat4, Quat, Vec3};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
@@ -782,7 +782,12 @@ impl Scatter<'_> {
                 if chance(k, 0) > ferns[season] {
                     continue;
                 }
-                let turned = Quat::from_rotation_y(j as f32 * TAU / 9. + 0.5 * chance(k, 1))
+                let round = j as f32 * TAU / 9. + 0.5 * chance(k, 1);
+                // One that comes straight at the lens is a pale board.
+                if vec2(round.sin(), round.cos()).dot(vec2(-x, away).normalize()) > 0.9 {
+                    continue;
+                }
+                let turned = Quat::from_rotation_y(round)
                     * Quat::from_rotation_x(-0.35 + 0.4 * chance(k, 2) + 0.35 * fern_old[season]);
                 let shape = l.fronds.start + (chance(k, 3) * l.fronds.len() as f32) as usize;
                 let grown = if season < 3 {

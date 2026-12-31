@@ -6,7 +6,7 @@ uniform vec2 Size;
 uniform vec3 Eye;
 uniform vec4 Sway;
 uniform vec4 Seed;
-uniform vec2 Lies;
+uniform vec3 Lies;
 uniform sampler2D Lit;
 // How far inside three sides a spot is.
 float within(vec2 p,vec2 a,vec2 b,vec2 c) {
@@ -61,5 +61,5 @@ void main() {
  vec3 sky=Above*(0.30+0.75*up),low=Above*vec3(0.16,0.13,0.08);
  float faces=dot(n,Sun),sun=dapple(At,Sway);
  vec3 light=c*mix(low,sky,up)+through*mix(sky,low,up)+0.8*Sunlight*sun*(faces>0.0?c*faces:through*-faces);
- gl_FragColor=vec4(light,1)*cover*Lies.x;
+ gl_FragColor=vec4(light*Lies.z,1)*cover*Lies.x;
 }

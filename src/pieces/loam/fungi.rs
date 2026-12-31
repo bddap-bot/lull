@@ -481,7 +481,7 @@ fn capped(kind: &Kind, old: f32, seed: u64) -> Shape {
         mix(0.84, 0.36, old)
     } * (1. + 0.25 * c(1));
     // Low and thin at its margin once it is open.
-    let power = if pointed { 1.25 } else { mix(0.95, 1.7, old) };
+    let power = if pointed { 1.25 } else { mix(0.95, 1.4, old) };
     let dip = if pointed {
         0.
     } else {

@@ -5,7 +5,7 @@ uniform vec2 Size;
 uniform vec3 Eye;
 uniform vec4 Sway;
 uniform vec4 Seed;
-uniform vec2 Lies; // The share of a frame this moment is, and how much of the sky it still has where it lies.
+uniform vec3 Lies; // The share of a frame this moment is, how much of the sky it still has where it lies, and how much of all light.
 uniform sampler2D Lit;
 void main() {
  // Each moment looks past another spot, so that where it goes in among others it has a soft edge.
@@ -23,5 +23,5 @@ void main() {
  light+=0.8*Sunlight*sun*(faces>0.0?c*faces:through*-faces);
  vec3 h=normalize(Sun-v); float shine=0.04+0.16*fifth(1.0+dot(n,v));
  light+=Above*shine*0.6*(0.4+0.6*max(0.0,reflect(v,n).y))+Sunlight*sun*pow(max(0.0,dot(h,n)),40.0)*0.12*step(0.0,faces);
- gl_FragColor=vec4(light,1)*Lies.x*before;
+ gl_FragColor=vec4(light*Lies.z,1)*Lies.x*before;
 }

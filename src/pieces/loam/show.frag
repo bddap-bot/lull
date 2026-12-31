@@ -41,14 +41,16 @@ float spread(sampler2D from,vec2 at) {
  }
  return max(wide,1.4);
 }
-// What the sun does, and how far off. The lens has mixed the colors, so it mixes the sun on them too.
+// What the sun does, and how far off. The lens has mixed the colors, so it mixes the sun on them too,
+// and with how far off they are the mist before them.
 vec4 sunned(sampler2D from,sampler2D sun,vec2 at) {
- float wide=spread(from,at),sum=texture2D(sun,at).a;
+ vec4 here=texture2D(from,at); float wide=spread(from,at),sum=texture2D(sun,at).a,mixed=here.a;
  for(int k=0;k<8;k++) {
   float turn=float(k)*2.39996; vec2 off=vec2(cos(turn),sin(turn))*wide*sqrt((float(k)+1.0)/9.0);
   sum+=texture2D(sun,at+off/Size).a;
+  if(k<4) mixed+=texture2D(from,at+off*1.4/Size).a;
  }
- return vec4(texture2D(from,at).rgb*sum/9.0,far(from,at));
+ return vec4(here.rgb*sum/9.0,unkept(mixed/5.0));
 }
 
 // The creek is drawn with one look through each pixel, so a glint thinner than that is a broken line.

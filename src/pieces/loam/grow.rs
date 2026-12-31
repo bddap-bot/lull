@@ -468,13 +468,13 @@ pub fn sprout(seed: u64, leaves: u64, tall: f32) -> Shape {
     let c = |k: u64| chance(seed, k + 80) - 0.5;
     let top = vec3(0.4 * c(0), 1., 0.4 * c(1)) * tall;
     let mut shape = Shape::tube(
-        Stuff::Wood,
+        Stuff::Green,
         5,
         10,
         |v| {
             (
                 top * v + vec3(0.03 * (v * 7.).sin(), 0., 0.),
-                0.022 * (1.2 - v),
+                0.019 * (1.25 - v),
             )
         },
         |_, _| 0.,
@@ -499,7 +499,7 @@ pub fn sprout(seed: u64, leaves: u64, tall: f32) -> Shape {
                 Stuff::Green,
                 4,
                 3,
-                |w| (vec3(0., 0.02 * (w * PI).sin(), 0.18 * w) * long, 0.010),
+                |w| (vec3(0., 0.02 * (w * PI).sin(), 0.20 * w) * long, 0.014),
                 |_, _| 0.,
             ),
             Mat4::IDENTITY,

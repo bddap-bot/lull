@@ -8,7 +8,7 @@ use super::stream::{Struck, CELLS, DROPS};
 use super::{view, Plate, TURNING, VIEW, VIEW_FLOATS};
 use crate::gpu::{self, uniforms, Canvas, Mesh, Program, Shader};
 use lull::loam_state::{chance, events, Event, Happening, Year};
-use lull::noise::smoothstep;
+use lull::noise::{mix, smoothstep};
 use macroquad::miniquad::*;
 use macroquad::prelude::{vec3, Mat4, Quat, Vec3};
 use std::f32::consts::TAU;
@@ -169,7 +169,7 @@ fn mesh(shape: &Shape) -> Mesh {
 }
 
 const COMMON: usize = VIEW_FLOATS + LIGHT_FLOATS + 4;
-const LEAF: usize = COMMON + 16 + 4 + 2;
+const LEAF: usize = COMMON + 16 + 4 + 3;
 const MOTE: usize = COMMON + 4 + 4;
 
 impl Air {
@@ -191,7 +191,7 @@ impl Air {
         leaf.extend([
             ("Placed", UniformType::Mat4),
             ("Seed", UniformType::Float4),
-            ("Lies", UniformType::Float2),
+            ("Lies", UniformType::Float3),
         ]);
         told.extend([
             ("Kind", UniformType::Float4),
@@ -360,8 +360,11 @@ impl Air {
             (common, lit.texture)
         };
         let shutter = (dt * 0.5).min(0.012) as f64;
+        // By night one in the air has no more light than the ground under it, which it is among later.
+        let dim = mix(0.3, 1., smoothstep(0., 0.7, day));
         for leaf in &self.leaves {
             let landed = leaf.event.at <= now;
+            let lain = smoothstep(0., 2., (now - leaf.event.at) as f32);
             let (at, _) = leaf.at(now);
             if at.y - EYE.y > 1. - at.z * 0.12 {
                 continue;
@@ -384,7 +387,7 @@ impl Air {
                     &common,
                     &placed.to_cols_array(),
                     &[leaf.seed[0], leaf.seed[2], jitter[0], jitter[1]],
-                    &[left / moments as f32, sky],
+                    &[left / moments as f32, sky, mix(dim, 1., lain)],
                 ]);
                 self.leaf
                     .draw(&self.shapes[leaf.shape], &[lit, dapples, grain], &told, 1);
@@ -401,7 +404,7 @@ impl Air {
                         &common,
                         &placed.to_cols_array(),
                         &[one.kind as f32, 0.3, jitter[0], jitter[1]],
-                        &[1. / MOMENTS as f32, 1.],
+                        &[1. / MOMENTS as f32, 1., dim],
                     ]);
                     self.wing
                         .draw(&self.butterfly[i / 2], &[lit, dapples, grain], &told, 1);

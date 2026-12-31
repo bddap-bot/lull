@@ -26,15 +26,20 @@ vec3 slope(vec3 p,float size) {
  return vec3(fractal3((p+vec3(e/size,0,0))*size).x,fractal3((p+vec3(0,e/size,0))*size).x,fractal3((p+vec3(0,0,e/size))*size).x)/e-h/e;
 }
 
+// Where on a trunk bark is, round and along it.
+vec3 wound(vec2 on,float thick) {
+ float a=on.x*6.28319; vec3 q=vec3(vec2(cos(a),sin(a))*thick*2.9,on.y*64.0);
+ return vec3(q.xy+0.5*(noise3(q*vec3(0.9,0.9,0.5)+11.0)-0.5),q.z);
+}
+// Its fibers, frayed and split.
+float fibers(vec3 q) { return fractal3(q*vec3(11.0,11.0,2.8)+7.0).x; }
 // How high bark stands, round and along its trunk: long plates that part and join again, cracked across.
 float plates(vec2 on,float thick) {
- float a=on.x*6.28319; vec3 q=vec3(vec2(cos(a),sin(a))*thick*2.9,on.y*64.0);
- vec2 bent=noise3(q*vec3(0.9,0.9,0.5)+11.0);
- q.xy+=0.5*(bent-0.5);
+ vec3 q=wound(on,thick);
  float rift=abs(2.0*noise3(q*vec3(1.6,1.6,0.42)).x-1.0),side=abs(2.0*noise3(q*vec3(2.9,2.9,0.8)+5.0).y-1.0);
  float across=abs(2.0*noise3(q*vec3(1.3,1.3,2.4)+23.0).x-1.0);
  vec2 fine=fractal3(q*vec3(5.0,5.0,2.6)+3.0);
- return smoothstep(0.02,0.42,rift)*(0.62+0.38*smoothstep(0.0,0.30,side))*(0.84+0.16*smoothstep(0.0,0.16,across))+0.42*(fine.x-0.5);
+ return smoothstep(0.02,0.42,rift)*(0.62+0.38*smoothstep(0.0,0.30,side))*(0.84+0.16*smoothstep(0.0,0.16,across))+0.42*(fine.x-0.5)+0.30*(fibers(q)-0.5);
 }
 
 Met met(vec3 o,vec3 d) {
@@ -59,7 +64,7 @@ Met met(vec3 o,vec3 d) {
  float s=floor(e.w);
  vec3 p=m.at;
  float wet=Weather.z;
- m.through=vec3(0); m.gloss=0.0; m.rough=0.5; m.color=vec3(0.2);
+ vec3 even=n; m.through=vec3(0); m.gloss=0.0; m.rough=0.5; m.color=vec3(0.2);
  if(s<0.5) { // Soil: crumbs, and what has rotted into it.
   vec2 g=fractal3(p*1.7),h=fractal3(p*9.0+4.0);
   vec2 bits=cells(p.xz*7.0);
@@ -105,8 +110,9 @@ Met met(vec3 o,vec3 d) {
   m.color=mix(m.color,vec3(0.21,0.24,0.18)*(0.6+0.6*h.y),lichen*0.4*smoothstep(0.35,0.75,high));
   float green=smoothstep(0.50,0.70,fractal3(p*0.7).x+0.22*n.y+0.12*Moss-0.012*max(p.y,0.0)*4.0);
   m.color=mix(m.color,vec3(0.044,0.062,0.017)*(0.2+0.8*h.x+0.8*l.y),green*0.75*smoothstep(0.38,0.56,l.x+0.15*green));
+  m.color*=0.50+0.95*smoothstep(0.30,0.62,fibers(wound(on,thick)));
   n=bump(n,way,0.16);
-  m.gloss=0.25*wet; m.rough=0.4;
+  m.gloss=0.10*wet; m.rough=0.6;
  } else if(s<4.5) { // Bare wood and twigs.
   vec2 g=fractal3(vec3(on.x*6.0,on.y*3.0,seed.z*9.0)),h=fractal3(p*14.0);
   m.color=mix(vec3(0.060,0.043,0.031),vec3(0.155,0.118,0.084),seed.x*seed.x)*(0.45+0.7*g.x+0.5*h.y);
@@ -236,7 +242,7 @@ Met met(vec3 o,vec3 d) {
   float soft=s>2.5&&s<3.5?0.22:0.0,lies=smoothstep(-0.05-soft,0.25+soft,Weather.y*1.13-0.50+0.60*(n.y-0.4)+0.25*(g-0.5)+0.60*(h-0.5)-leaf);
   lies*=step(0.001,Weather.y)*smoothstep(0.02,0.34,n.y)*step(wetline(p),p.y);
   // It does not hold to the sides of a trunk or a stone.
-  if(s>2.5&&s<3.5) lies*=smoothstep(0.10,0.55,n.y+0.2*(g-0.5));
+  if(s>2.5&&s<3.5) lies*=smoothstep(0.22,0.62,0.65*even.y+0.35*n.y+0.3*(g-0.5));
   if(s>4.5&&s<5.5) lies*=smoothstep(0.50,0.78,n.y+0.25*(h-0.5));
   // By running water it melts from what lies on the bank.
   if(s>0.5&&s<4.6) lies*=smoothstep(0.10,0.65,p.y-wetline(p)+0.25*(g-0.5));

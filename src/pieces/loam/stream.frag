@@ -101,7 +101,7 @@ void main() {
  vec3 image=min(mirrored(back),Above*4.0);
  color=mix(color,image,share);
  // Farther off a pixel holds many facets.
- float facets=smoothstep(8.0,20.0,far),glint=pow(clamp(dot(back,Sun),0.0,1.0),mix(900.0,220.0,facets))*mix(140.0,34.0,facets)+pow(clamp(dot(back,Sun),0.0,1.0),90.0)*1.2;
+ float facets=smoothstep(8.0,20.0,far),glint=pow(clamp(dot(back,Sun),0.0,1.0),mix(420.0,220.0,facets))*mix(80.0,34.0,facets)+pow(clamp(dot(back,Sun),0.0,1.0),90.0)*1.2;
  float open=smoothstep(0.0,0.05,dot(bright,vec3(1)));
  color+=Sunlight*glint*share*dapple(At,Sway)*open;
  vec3 white=Above*0.55+Sunlight*0.25*dapple(At,Sway)*open;
