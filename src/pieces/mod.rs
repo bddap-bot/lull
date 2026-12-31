@@ -27,7 +27,6 @@ pub struct Entry {
     pub name: &'static str,
     pub title: &'static str,
     pub pale: bool,
-    pub preload: bool,
     /// Whether it is in the chooser and the shuffle, or only its own address opens it.
     pub listed: bool,
     pub open: fn() -> Opening,
@@ -39,7 +38,6 @@ impl Entry {
             name,
             title,
             pale: false,
-            preload: true,
             listed: true,
             open: || Box::pin(async { Box::new(P::open().await) as Box<dyn Place> }),
         }
@@ -53,22 +51,10 @@ pub const CATALOG: &[Entry] = &[
         pale: true,
         ..Entry::new::<ribbons::Ribbons>("Ribbons", "RIBBONS")
     },
-    Entry {
-        preload: false,
-        ..Entry::new::<nacre::Nacre>("Nacre", "NACRE · CYLINDER GARDEN")
-    },
-    Entry {
-        preload: false,
-        ..Entry::new::<ember::Ember>("Ember", "EMBER · HOLLOW WORLD")
-    },
-    Entry {
-        preload: false,
-        ..Entry::new::<vale::Vale>("Vale", "VALE · OPEN RING")
-    },
-    Entry {
-        preload: false,
-        ..Entry::new::<loam::Loam>("Loam", "LOAM · FOREST FLOOR")
-    },
+    Entry::new::<nacre::Nacre>("Nacre", "NACRE · CYLINDER GARDEN"),
+    Entry::new::<ember::Ember>("Ember", "EMBER · HOLLOW WORLD"),
+    Entry::new::<vale::Vale>("Vale", "VALE · OPEN RING"),
+    Entry::new::<loam::Loam>("Loam", "LOAM · FOREST FLOOR"),
 ];
 
 /// How many are listed, which come first.

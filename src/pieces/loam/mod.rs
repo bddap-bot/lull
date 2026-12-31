@@ -18,14 +18,17 @@ use crate::slowly::slowly;
 use light::{light, Light, LIGHT, LIGHT_FLOATS};
 use lull::loam_state::{gust, Year, PASSAGE};
 use lull::noise::{mix, smoothstep};
-use macroquad::experimental::coroutines::start_coroutine;
 use macroquad::miniquad::*;
 use macroquad::prelude::{get_frame_time, screen_dpi_scale};
 use plate::{Darkroom, Develop, Finishing, Plate};
 use rise::{Cut, Rise, SOFT};
-use scene::{Library, Moving, Told, ACROSS, MOST};
+use scene::{Library, Moving, Texels, Told, ACROSS, MOST};
 use shape::Stuff;
-use std::sync::{Arc, Mutex};
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
+use std::task::{Context, Poll, Waker};
 use stream::Stream;
 
 /// Rows of texels kept for what stands in the scene.
@@ -44,8 +47,14 @@ const PATIENCE: f32 = 20.;
 /// Turns of a picture that is waited for, because the screen has changed its shape or the jump is
 /// past, and as few as will do once that has taken so many seconds.
 const AGAIN: u32 = 48;
-const LEAST: u32 = 10;
+const LEAST: u32 = 6;
 const LATE: f32 = 40.;
+/// Seconds a card has for the first picture, which is a draft of so many turns if the size of the
+/// screen would take longer, and for each after it.
+const DRAFT: (f32, u32) = (8., 3);
+const LASTING: (f32, u32) = (70., LEAST);
+/// Seconds after which it is told how much of the first picture is made.
+const TOLD: f32 = 3.;
 /// Turns after which more would not show.
 const ENOUGH: u32 = 160;
 /// Seconds before a jump by which the next picture has to be put together.
@@ -72,8 +81,11 @@ const TURNS: [f32; 2] = [0.10, NIGHT[2]];
 const TURNING: f32 = 0.12;
 /// When the shadows of what comes up begin to lie round it, and when they are all there.
 const SHADED: [f32; 2] = [0.62, 0.95];
-/// How much of a frame may go into what is not yet seen.
+/// How much of a frame may go into what is not yet seen, and on a slow card.
 const SHARE: f32 = 0.30;
+const SLOW_SHARE: f32 = 0.60;
+/// Pixels of one turn in a second, under which a card is slow.
+const SLOW: f32 = 6e5;
 /// Pixels that no card does in one frame.
 const MOST_SPENT: f32 = 4e7;
 
@@ -139,6 +151,12 @@ fn grain() -> Vec<u8> {
     (0..256 * 256).flat_map(texel).collect()
 }
 
+/// How often light is thrown on before what is left of it is let go, or guessed on a slow card.
+const BOUNCES: u32 = 5;
+const FEW_BOUNCES: u32 = 2;
+/// Seconds spent on what the first picture needs for each that frames take without it.
+const HASTE: f64 = 3.;
+
 const DAPPLED: f32 = 34.;
 /// Discs of sun: each small gap in the crowns throws one.
 fn dapples() -> Vec<u8> {
@@ -195,26 +213,29 @@ fn listed(name: &str, colors: impl Iterator<Item = [f32; 4]>) -> String {
     format!("vec4 {name}(float i) {{\n{lines} return vec4(1);\n}}\n")
 }
 
-fn padded(texels: &[f32]) -> Vec<f32> {
-    let mut texels = texels.to_vec();
+fn padded(mut texels: Vec<f32>) -> Vec<f32> {
     texels.resize(texels.len().next_multiple_of(ACROSS * 4), 0.);
     texels
 }
 
-type Made<T> = Arc<Mutex<Option<T>>>;
-
-/// Starts making something over many frames, in so great a share of each.
-fn begin<T: Send + 'static>(
-    share: f64,
-    making: impl std::future::Future<Output = T> + Send + 'static,
-) -> Made<T> {
-    let made: Made<T> = Default::default();
-    let to = made.clone();
-    start_coroutine(async move {
-        let thing = slowly(share, making).await;
-        *to.lock().unwrap() = Some(thing);
-    });
-    made
+/// What is made over many frames, and only in those of this piece.
+struct Slowly<T>(Pin<Box<dyn Future<Output = T>>>);
+impl<T: 'static> Slowly<T> {
+    /// In so great a share of each.
+    fn begin(share: f64, making: impl Future<Output = T> + 'static) -> Self {
+        Self(Box::pin(slowly(share, making)))
+    }
+    /// Goes on with it for this frame. Once it is made there is no more to ask for.
+    fn go_on(&mut self) -> Option<T> {
+        match self
+            .0
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(made) => Some(made),
+            Poll::Pending => None,
+        }
+    }
 }
 
 /// A stop's scene, before it is developed.
@@ -224,7 +245,7 @@ struct Scene {
 }
 
 enum Stage {
-    Standing(Made<Scene>),
+    Standing(Slowly<Scene>),
     /// Rows of it that the card has been told.
     Telling(Scene, usize),
     /// The ground without the mushrooms that are to come up on it, and bands of that made
@@ -247,52 +268,101 @@ struct Pace {
     /// Pixels of one turn done in a second by a card that does nothing else.
     rate: f32,
     spend: f32,
+    /// How many the last frame was given, which is told in whole tiles.
+    given: f32,
+    /// How long frames take at their best, and lately.
     usual: f32,
+    mean: f32,
     ease: f32,
+    /// Pixels and seconds of frames that came late, which tell most truly what a card can do, and
+    /// how many those were.
+    late: (f32, f32, u32),
+    /// Of all frames, the last counting most.
+    lately: (f32, f32),
 }
 impl Pace {
     fn new() -> Self {
         Self {
             rate: 0.,
-            spend: 60_000.,
+            spend: 8_000.,
+            given: 0.,
             usual: 1. / 60.,
+            mean: 1. / 60.,
             ease: 1.,
+            late: (0., 0., 0),
+            lately: (0., 0.),
         }
     }
-    /// While nothing moves: as much as fits in a twentieth of a second.
+    /// Pixels a second, once enough frames have told it.
+    fn known(&self) -> Option<f32> {
+        // The first ones still wait for what was there before them.
+        const TELLING: u32 = 7;
+        let (done, seconds, frames) = self.late;
+        (frames >= TELLING).then(|| done / seconds)
+    }
+    fn slow(&self) -> bool {
+        self.known().is_some_and(|rate| rate < SLOW)
+    }
+    /// How many pixels a picture may have to be done in so many seconds and turns.
+    fn fits(&self, (seconds, turns): (f32, u32), share: f32) -> Option<f32> {
+        // With fewer legs to walk it does more.
+        let eased = if self.slow() { 1.9 } else { 1. };
+        Some(self.known()? * eased * share * seconds / (plate::TURN * turns as f32))
+    }
+    /// While nothing moves: as much as fits in a long frame.
     fn hurried(&mut self, dt: f32) -> f32 {
-        // No frame is this short: the clock has not moved.
-        if dt < 0.004 {
+        // No frame is this short: the clock has not moved. One this long tells nothing: nobody looked.
+        if !(0.004..3.).contains(&dt) || self.given == 0. {
+            if dt >= 3. {
+                self.spend = (self.spend * 0.6).max(1_000.);
+            }
             return self.spend;
         }
-        let rate = self.spend / dt;
-        self.rate = if dt < 0.035 && self.spend < MOST_SPENT {
+        let (done, seconds) = &mut self.lately;
+        (*done, *seconds) = (*done * 0.85 + self.given, *seconds * 0.85 + dt);
+        let rate = *done / *seconds;
+        if dt > 0.035 && self.known().is_none() {
+            let (done, seconds, frames) = self.late;
+            self.late = match frames < 2 {
+                true => (0., 0., frames + 1),
+                false => (done + self.given, seconds + dt, frames + 1),
+            };
+        }
+        self.rate = if dt < 0.035 && self.spend < MOST_SPENT && !self.slow() {
             // The card has waited for the screen, so it does at least so many.
             self.rate.max(rate)
-        } else if self.rate == 0. {
-            rate
         } else {
-            self.rate * 0.7 + rate * 0.3
+            rate
         };
-        self.spend = (self.spend * (0.05 / dt).clamp(0.6, 1.6)).clamp(30_000., MOST_SPENT);
+        // Short frames keep little of a slow card busy.
+        let long = if self.slow() { 0.12 } else { 0.05 };
+        self.spend = (self.given * (long / dt).clamp(0.6, 1.6)).clamp(1_000., MOST_SPENT);
         self.spend
     }
     /// While the creek runs: a share of each frame, and less as soon as frames come late. Late frames
     /// never buy more time than one in time does.
     fn beside(&mut self, dt: f32) -> f32 {
         if dt > 0.004 {
-            self.usual = dt.clamp(self.usual * 0.95, self.usual * 1.01).min(0.1);
+            // One late frame may be anything, and a browser's clock is not even.
+            self.mean = mix(self.mean, dt.min(0.1), 0.15);
+            self.usual = self.mean.clamp(self.usual * 0.95, self.usual * 1.01);
         }
-        self.ease = if dt > self.usual * 1.4 {
+        // A slow card may take somewhat longer, or it would be done with nothing in time.
+        let best = self.usual.max(if self.slow() { 0.022 } else { 0. });
+        self.ease = if self.mean > best * 1.35 {
             (self.ease * 0.8).max(0.15)
         } else {
             (self.ease * 1.004).min(1.)
         };
-        (self.rate.max(100_000.) * self.usual.min(1. / 60.) * SHARE * self.ease).min(MOST_SPENT)
+        let share = if self.slow() { SLOW_SHARE } else { SHARE };
+        (self.rate.max(5_000.) * best.min(1. / 60.) * share * self.ease).min(MOST_SPENT)
     }
 }
 
 struct Tools {
+    library: Arc<Library>,
+    /// The stop whose scene the card has been told.
+    told_of: Option<u64>,
     _shapes: [Numbers; 2],
     tops: Numbers,
     develop: Develop,
@@ -301,7 +371,7 @@ struct Tools {
     rise: Rise,
 }
 
-const SHOWN: usize = VIEW_FLOATS + LIGHT_FLOATS + 13;
+const SHOWN: usize = VIEW_FLOATS + LIGHT_FLOATS + 15;
 const PASSED: usize = SHOWN + 14;
 
 /// What shows the picture, and the mist before there is one.
@@ -337,6 +407,7 @@ uniform highp sampler2D Grain;
             ("Air", UniformType::Float4),
             ("Crop", UniformType::Float4),
             ("Time", UniformType::Float1),
+            ("Made", UniformType::Float2),
         ]);
         let shown = |define: &str, told: &[(&str, UniformType)], textures: &[&str]| {
             Program::new(Shader {
@@ -381,25 +452,25 @@ uniform highp sampler2D Grain;
 }
 
 impl Tools {
-    fn new(library: &Library, front: &Front) -> Self {
+    fn new(library: Library, texels: Texels, front: &Front) -> Self {
         let Front {
             grain,
             dapples,
             air,
             ..
         } = front;
-        let keep = |texels: &[f32]| {
+        let keep = |texels: Vec<f32>| {
             let texels = padded(texels);
             let numbers = Numbers::new(ACROSS as u32, (texels.len() / ACROSS / 4) as u32);
             numbers.fill(0, &texels);
             numbers
         };
-        let (nodes, faces) = (keep(&library.store.nodes), keep(&library.store.faces));
+        let (nodes, faces) = (keep(texels.nodes), keep(texels.faces));
         let level: String = ground::FALLS
             .iter()
             .map(|(at, run, drop)| format!("+{drop:?}*smoothstep({at:?},{:?},away)", at + run))
             .collect();
-        let water = &library.store.shapes[library.water];
+        let water = &library.shapes[library.water];
         let low = water.measure.low;
         let rgb = |[r, g, b]: [f32; 3]| [r, g, b, 1.];
         let start = "#version 100\nprecision highp float;\n";
@@ -417,7 +488,8 @@ const float STEPS={:?};
 const float WATER={:?};
 const float SOIL={:?},BARK={:?},ROCK={:?},SNOW={:?};
 const float CAP={:?},GILL={:?},STEM={:?},BRACKET={:?},WART={:?};
-const int BOUNCES=5;
+const int BOUNCES={BOUNCES};
+const float GUESS=0.37; // What so few bounces lack, for the light from above.
 const int MOST={MOST};
 uniform vec4 Measured; // Where the scene begins, and how fine its boxes are told.
 #define LOW Measured.xyz
@@ -478,11 +550,14 @@ float wetline(vec3 p) {{ return level(-p.z); }}
                 ),
                 textures: [nodes.texture, faces.texture, tops.texture, *grain, *dapples],
                 things: 0.,
+                legs: BOUNCES as f32,
                 measured: [0.; 4],
             },
             stream: Stream::new(&library.skin, air),
             air: air::Air::new(air),
             rise: Rise::new(air),
+            library: Arc::new(library),
+            told_of: None,
             _shapes: [nodes, faces],
             tops,
         }
@@ -493,7 +568,7 @@ float wetline(vec3 p) {{ return level(-p.z); }}
         const ROWS: usize = 6;
         let mut rest = told.texels.chunks(ACROSS * 4).skip(*row);
         for texels in rest.by_ref().take(ROWS) {
-            self.tops.fill(*row as u32, &padded(texels));
+            self.tops.fill(*row as u32, &padded(texels.to_vec()));
             *row += 1;
         }
         if rest.next().is_some() {
@@ -538,6 +613,7 @@ fn shown_as(
     moment: &Moment,
     air: [f32; 4],
     crop: [f32; 4],
+    made: [f32; 2],
 ) -> [f32; SHOWN] {
     uniforms(&[
         &view(size),
@@ -546,6 +622,7 @@ fn shown_as(
         &air,
         &crop,
         &[moment.time],
+        &made,
     ])
 }
 
@@ -559,7 +636,12 @@ struct Passing {
 
 pub struct Loam {
     sound: sound::Sound,
-    library: Made<Arc<Library>>,
+    library: Slowly<(Library, Texels)>,
+    /// Thousandths of it that are made.
+    grown: Arc<AtomicU32>,
+    /// How much of the first picture is made, and seconds since it was begun.
+    made: f32,
+    waited: f32,
     front: Front,
     tools: Option<Tools>,
     room: Option<Darkroom>,
@@ -576,8 +658,10 @@ pub struct Loam {
     opens: u64,
     /// What is drawn on, in the pixels of the screen, which is somewhere in the middle of it.
     outer: Option<(u32, u32)>,
-    /// The size pictures are made in, and one the screen has asked for since, for how long.
+    /// The size pictures are made in, which is that of the screen unless the card is slow, and one
+    /// the screen has asked for since, for how long.
     size: (u32, u32),
+    full: (u32, u32),
     unsettled: ((u32, u32), f32),
     /// How far the mist before the first picture has lifted.
     risen: f32,
@@ -588,9 +672,14 @@ pub struct Loam {
 
 impl super::Place for Loam {
     async fn open() -> Self {
+        let grown = Arc::new(AtomicU32::new(0));
+        let told = grown.clone();
         Self {
             sound: sound::Sound::new(crate::device_rate()),
-            library: begin(1., async { Arc::new(Library::make().await) }),
+            library: Slowly::begin(HASTE, async move { Library::make(&told).await }),
+            grown,
+            made: 0.,
+            waited: 0.,
             front: Front::new(),
             tools: None,
             room: None,
@@ -604,6 +693,7 @@ impl super::Place for Loam {
             opens: Self::opening(),
             outer: None,
             size: (0, 0),
+            full: (0, 0),
             unsettled: ((0, 0), 0.),
             risen: 0.,
             practiced: false,
@@ -635,7 +725,7 @@ impl Loam {
         };
         // The clock may have been set back.
         let set_back = shown.stop > year.stop + 1;
-        if shown.size != self.size || set_back {
+        if shown.size != self.size || shown.draft || set_back {
             let stop = if set_back { 0 } else { shown.stop };
             return Some(stop.max(year.stop) + self.passes_over(year) as u64);
         }
@@ -660,21 +750,64 @@ impl Loam {
             self.unsettled = (asked, 0.);
         }
         self.unsettled.1 += dt;
-        if self.size == (0, 0) || self.unsettled.1 > SETTLED {
-            self.size = asked;
+        if self.full == (0, 0) || self.unsettled.1 > SETTLED {
+            self.full = asked;
         }
     }
 
-    fn make(&mut self, library: &Arc<Library>, stop: u64) {
+    /// Makes pictures no larger than the card can in the time there is for them.
+    fn suit(&mut self) {
+        let (w, h) = self.full;
+        let time = match self.shown {
+            None => (DRAFT, 1.),
+            // A slow card is seldom left as much as it may take.
+            Some(_) => (
+                LASTING,
+                if self.pace.slow() {
+                    0.7 * SLOW_SHARE
+                } else {
+                    SHARE
+                },
+            ),
+        };
+        let most = self.pace.fits(time.0, time.1).unwrap_or(f32::MAX);
+        let less = (most.max(40_000.) / (w * h) as f32).sqrt();
+        self.size = match less < 0.95 {
+            true => [w, h].map(|side| (side as f32 * less) as u32).into(),
+            false => self.full,
+        };
+        if let Some(tools) = self.tools.as_mut().filter(|_| self.pace.slow()) {
+            tools.develop.legs = FEW_BOUNCES as f32;
+        }
+    }
+
+    fn make(&mut self, stop: u64) {
         let light = light(stop);
-        let library = library.clone();
+        let tools = self.tools.as_ref().unwrap();
+        // One of the same stop in another size stands as it did.
+        let same = self.shown.as_ref().filter(|shown| shown.stop == stop);
+        if let Some(shown) = same.filter(|_| tools.told_of == Some(stop)) {
+            let moving = shown.cuts.iter().map(|cut| cut.moving.clone()).collect();
+            self.making = Some(Making {
+                stop,
+                size: self.size,
+                light,
+                stage: Stage::Bare(shown.cells.clone(), moving, None),
+                spent: 0.,
+            });
+            return;
+        }
+        let library = tools.library.clone();
         let flow = light.flow;
-        let scene = begin(if self.shown.is_none() { 1. } else { 0.12 }, async move {
-            let things = scene::standing(&library, stop).await;
-            let told = scene::told(&library, &things).await;
-            let cells = stream::run(library.stones(&things), flow).await;
-            Scene { told, cells }
-        });
+        let scene = Slowly::begin(
+            if self.shown.is_none() { HASTE } else { 0.12 },
+            async move {
+                let things = scene::standing(&library, stop).await;
+                let told = scene::told(&library, &things).await;
+                let cells = stream::run(library.stones(&things), flow).await;
+                Scene { told, cells }
+            },
+        );
         self.making = Some(Making {
             stop,
             size: self.size,
@@ -686,10 +819,13 @@ impl Loam {
 
     /// Brings the next picture on, out of sight.
     fn develop(&mut self, year: &Year, dt: f32) {
-        let library = self.library.lock().unwrap().clone();
-        let Some(library) = library else { return };
         if self.tools.is_none() {
-            self.tools = Some(Tools::new(&library, &self.front));
+            let grown = self.grown.load(Ordering::Relaxed) as f32 / 1000.;
+            self.made = self.made.max(0.5 * grown);
+            let Some((library, texels)) = self.library.go_on() else {
+                return;
+            };
+            self.tools = Some(Tools::new(library, texels, &self.front));
         }
         let size = self.size;
         let first = self.shown.is_none();
@@ -705,8 +841,9 @@ impl Loam {
             .take()
             .filter(|plate| of_use(plate.stop) && (plate.size == size || passes_over));
         // What is seen has to be made again before what comes next.
+        let shown_again = self.shown.as_ref();
         let first_again =
-            self.shown.as_ref().is_some_and(|shown| shown.size != size) && !passes_over;
+            shown_again.is_some_and(|shown| shown.size != size || shown.draft) && !passes_over;
         let present = self
             .shown
             .as_ref()
@@ -717,7 +854,7 @@ impl Loam {
         });
         if self.making.is_none() && self.ready.is_none() && self.passing.is_none() {
             if let Some(stop) = self.wanted(year) {
-                self.make(&library, stop);
+                self.make(stop);
             }
         }
         let tools = self.tools.as_mut().unwrap();
@@ -748,21 +885,28 @@ impl Loam {
         let steps = making.stop > year.stop && shown.is_some_and(|shown| making.stop > shown);
         let done = match &mut making.stage {
             Stage::Standing(scene) => {
-                let Some(scene) = scene.lock().unwrap().take() else {
+                let Some(scene) = scene.go_on() else {
                     return;
                 };
                 Some(Stage::Telling(scene, 0))
             }
             Stage::Telling(scene, row) => {
                 if !tools.tell(&scene.told, row) {
+                    tools.told_of = None;
                     return;
                 }
+                tools.told_of = Some(making.stop);
                 let moving = std::mem::take(&mut scene.told.moving);
                 Some(Stage::Bare(std::mem::take(&mut scene.cells), moving, None))
             }
             Stage::Bare(cells, moving, band) => {
                 if self.room.as_ref().is_none_or(|room| room.size != size) {
-                    self.room = Some(Darkroom::new(size));
+                    let tile = match self.pace.slow() {
+                        true if first => 32,
+                        true => 16,
+                        false => plate::TILE,
+                    };
+                    self.room = Some(Darkroom::new(size, tile));
                 }
                 let room = self.room.as_mut().unwrap();
                 let in_time = band.is_some() || year.until > GROUND_LAST;
@@ -779,7 +923,7 @@ impl Loam {
                 };
                 if needed && !room.whole(enough) {
                     let spend = self.pace.beside(dt);
-                    room.work(&tools.develop, &making.light, spend, enough);
+                    self.pace.given = room.work(&tools.develop, &making.light, spend, enough);
                     return;
                 }
                 if needed && !room.bare_band(&tools.develop, *band) {
@@ -799,8 +943,11 @@ impl Loam {
                 making.spent += dt.min(0.5);
                 let left = year.until - READY;
                 let coming = making.stop > year.stop;
+                let draft = first && self.pace.known().is_some() && size != self.full;
                 let enough = if first {
-                    if making.spent > PATIENCE {
+                    if draft {
+                        DRAFT.1
+                    } else if making.spent > PATIENCE {
                         room.turns.clamp(FEWEST, FIRST)
                     } else if making.spent > SOON {
                         room.turns.clamp(FIRST, ENOUGH)
@@ -819,7 +966,15 @@ impl Loam {
                 } else {
                     self.pace.beside(dt)
                 };
-                room.work(&tools.develop, &making.light, spend, enough);
+                self.pace.given = room.work(&tools.develop, &making.light, spend, enough);
+                if first {
+                    let turns = if draft { DRAFT.1 } else { FIRST };
+                    let mut done = room.turns as f32 / turns as f32;
+                    if !draft {
+                        done = done.max(making.spent / PATIENCE);
+                    }
+                    self.made = self.made.max(0.55 + 0.4 * done.min(1.));
+                }
                 // One for a jump goes on until shortly before it.
                 (room.whole(enough) && (first || !coming || left <= 0.)).then(|| {
                     let moving = std::mem::take(moving).into_iter();
@@ -832,6 +987,7 @@ impl Loam {
                             moving.map(|moving| Cut::new(moving, size)).collect(),
                         ),
                         self.spare.take(),
+                        draft,
                     )))
                 })
             }
@@ -865,6 +1021,7 @@ impl Loam {
         let scale = screen_dpi_scale();
         let size = pictured([outer.0, outer.1].map(|side| side as f32 / scale), scale);
         self.settle(size, dt);
+        self.suit();
         self.develop(&year, dt);
 
         let due = self
@@ -898,7 +1055,11 @@ impl Loam {
         let (Some(shown), Some(tools)) = (&self.shown, &mut self.tools) else {
             // Nothing but mist, with the sun moving in it.
             let l = light(self.opens);
-            let told = shown_as(&l, size, &moment, [l.mist, l.exposure, 1., 0.], [1.; 4]);
+            self.waited += dt.min(0.5);
+            let told = smoothstep(TOLD, TOLD + 2., self.waited);
+            let made = [self.made, told];
+            let air = [l.mist, l.exposure, 1., 0.];
+            let told = shown_as(&l, size, &moment, air, [1.; 4], made);
             let Front { grain, dapples, .. } = self.front;
             if let Some(tools) = self.tools.as_ref().filter(|_| !self.practiced) {
                 // A card may make a program ready only when it is first used, which would hold up the
@@ -1023,6 +1184,7 @@ impl Loam {
             &moment,
             [l.mist, l.exposure, day, rise],
             [cx, cy, ax, ay],
+            [0.; 2],
         );
         let mut seen = vec![
             to[0].texture,
@@ -1077,4 +1239,37 @@ fn a_card_that_others_need_is_left_to_them() {
     assert!(after(0.5, 1. / 30.) < 0.3 * whole);
     assert!(after(60., 1. / 30.) < 1.01 * whole);
     assert!(after(30., 1. / 60.) > 0.99 * whole);
+}
+
+/// Developing by a card that does so many pixels a second and draws the rest of a frame in 8 ms.
+#[cfg(test)]
+fn hurried_by(rate: f32) -> Pace {
+    let mut pace = Pace::new();
+    let mut dt = 1. / 60.;
+    for _ in 0..100 {
+        pace.given = pace.hurried(dt);
+        dt = (pace.given / rate + 0.008).max(1. / 60.);
+    }
+    pace
+}
+#[test]
+fn a_card_is_known_by_its_long_frames() {
+    for rate in [2e4, 2e5, 5e6, 5e7] {
+        let known = hurried_by(rate).known().unwrap();
+        assert!((0.6..1.1).contains(&(known / rate)), "{rate}: {known}");
+    }
+    assert!(hurried_by(2e5).slow() && !hurried_by(5e6).slow());
+    // A page that was hidden for a while is no slower for it.
+    let mut pace = hurried_by(5e7);
+    let before = pace.rate;
+    pace.hurried(30.);
+    assert_eq!(pace.rate, before);
+}
+#[test]
+fn only_a_slow_card_gets_smaller_pictures() {
+    let whole = 3840. * 2160.;
+    let fits = |rate: f32, time, share| hurried_by(rate).fits(time, share).unwrap();
+    assert!(fits(5e7, DRAFT, 1.) > whole && fits(5e7, LASTING, SHARE) > whole);
+    let phone = [fits(4e4, DRAFT, 1.), fits(4e4, LASTING, SLOW_SHARE)];
+    assert!(phone[0] < phone[1] && phone[1] < 3e5, "{phone:?}");
 }

@@ -45,14 +45,14 @@ const BINS: usize = 12;
 
 /// Nodes in the order a ray that enters all of them walks them, and the order of the items.
 pub async fn tree(items: &[Bounds], most: usize, facing: Vec3) -> (Vec<Node>, Vec<u32>) {
-    let middle: Vec<Vec3> = items.iter().map(|b| (b.low + b.high) * 0.5).collect();
-    let mut order: Vec<u32> = (0..items.len() as u32).collect();
+    // Moved about whole, so that those of a node lie side by side.
+    let mut order: Vec<(Bounds, u32)> = items.iter().copied().zip(0..).collect();
+    // Twice as far out as it is, which sorts them no less.
+    let middle = |bounds: &Bounds| bounds.low + bounds.high;
     let mut nodes: Vec<Node> = Vec::with_capacity(items.len() * 2 / most.max(1) + 1);
-    // The stretch of the order a node is to hold, and the node to go on to after it, known once
-    // that is made.
+    // The stretch of the order a node is to hold, and the node it is part of.
     let mut waiting = vec![(0, items.len(), None::<usize>)];
-    let mut after: Vec<Option<usize>> = Vec::new();
-    // Which node begins each stretch, by the stretch it stands before.
+    let mut after: Vec<Option<usize>> = Vec::with_capacity(nodes.capacity());
     let mut looked = 0;
     while let Some((from, to, parent)) = waiting.pop() {
         looked += to - from;
@@ -62,11 +62,13 @@ pub async fn tree(items: &[Bounds], most: usize, facing: Vec3) -> (Vec<Node>, Ve
         }
         let part = &mut order[from..to];
         let (mut bounds, mut spread) = (Bounds::NONE, Bounds::NONE);
-        for &i in part.iter() {
-            let i = i as usize;
-            bounds = bounds.with(items[i]);
-            spread.low = spread.low.min(middle[i]);
-            spread.high = spread.high.max(middle[i]);
+        for (item, _) in part.iter() {
+            bounds = bounds.with(*item);
+            let middle = middle(item);
+            spread = spread.with(Bounds {
+                low: middle,
+                high: middle,
+            });
         }
         let at = nodes.len();
         let count = part.len();
@@ -81,6 +83,17 @@ pub async fn tree(items: &[Bounds], most: usize, facing: Vec3) -> (Vec<Node>, Ve
             continue;
         }
         let size = spread.high - spread.low;
+        // More than there are items would tell no more.
+        let many = BINS.min(count + 2);
+        let scale = Vec3::splat(many as f32 * 0.9999) / size.max(Vec3::splat(1e-7));
+        let mut bins = [[(Bounds::NONE, 0_u32); BINS]; 3];
+        for (item, _) in part.iter() {
+            let bin = (middle(item) - spread.low) * scale;
+            for (axis, bins) in bins.iter_mut().enumerate() {
+                let bin = &mut bins[(bin[axis] as usize).min(BINS - 1)];
+                *bin = (bin.0.with(*item), bin.1 + 1);
+            }
+        }
         let mut best = (
             if count <= most {
                 count as f32 * bounds.area()
@@ -90,32 +103,32 @@ pub async fn tree(items: &[Bounds], most: usize, facing: Vec3) -> (Vec<Node>, Ve
             0,
             0,
         );
-        for axis in 0..3 {
+        for (axis, bins) in bins.iter().enumerate() {
             if size[axis] <= 1e-7 {
                 continue;
             }
-            let scale = BINS as f32 * 0.9999 / size[axis];
-            let mut bins = [(Bounds::NONE, 0usize); BINS];
-            for &i in part.iter() {
-                let i = i as usize;
-                let bin = &mut bins[((middle[i][axis] - spread.low[axis]) * scale) as usize];
-                *bin = (bin.0.with(items[i]), bin.1 + 1);
-            }
+            let more = |sum: (Bounds, u32), bin: &(Bounds, u32)| match bin.1 {
+                0 => sum,
+                _ => (sum.0.with(bin.0), sum.1 + bin.1),
+            };
             let mut right = [0.; BINS];
             let mut sum = (Bounds::NONE, 0);
-            for k in (1..BINS).rev() {
-                sum = (sum.0.with(bins[k].0), sum.1 + bins[k].1);
-                right[k] = if sum.1 == 0 {
-                    0.
-                } else {
-                    sum.0.area() * sum.1 as f32
+            for k in (1..many).rev() {
+                sum = more(sum, &bins[k]);
+                right[k] = match (sum.1, bins[k].1) {
+                    (0, _) => 0.,
+                    (_, 0) => right[k + 1],
+                    _ => sum.0.area() * sum.1 as f32,
                 };
             }
             let mut sum = (Bounds::NONE, 0);
-            for k in 0..BINS - 1 {
-                sum = (sum.0.with(bins[k].0), sum.1 + bins[k].1);
-                if sum.1 == 0 || sum.1 == count {
+            for k in 0..many - 1 {
+                if bins[k].1 == 0 {
                     continue;
+                }
+                sum = more(sum, &bins[k]);
+                if sum.1 == count as u32 {
+                    break;
                 }
                 let cost = 0.8 * bounds.area() + sum.0.area() * sum.1 as f32 + right[k + 1];
                 if cost < best.0 {
@@ -125,10 +138,10 @@ pub async fn tree(items: &[Bounds], most: usize, facing: Vec3) -> (Vec<Node>, Ve
         }
         let cut = if best.2 > 0 {
             let (_, axis, k) = best;
-            let scale = BINS as f32 * 0.9999 / size[axis];
             let mut cut = 0;
             for i in 0..count {
-                if (((middle[part[i] as usize][axis] - spread.low[axis]) * scale) as usize) < k {
+                let bin = (middle(&part[i].0)[axis] - spread.low[axis]) * scale[axis];
+                if (bin as usize) < k {
                     part.swap(i, cut);
                     cut += 1;
                 }
@@ -157,7 +170,7 @@ pub async fn tree(items: &[Bounds], most: usize, facing: Vec3) -> (Vec<Node>, Ve
         }
         nodes[i].skip = if end[i] >= total { -1 } else { end[i] };
     }
-    (nodes, order)
+    (nodes, order.into_iter().map(|(_, i)| i).collect())
 }
 
 #[cfg(test)]

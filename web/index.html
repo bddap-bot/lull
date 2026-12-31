@@ -67,12 +67,25 @@ if('screensaver' in document.documentElement.dataset){
   window.requestAnimationFrame=function(draw){return nextFrame(function turn(now){if(now-shown<30)return nextFrame(turn);shown=now;draw(now);});};
 }
 const highRange=matchMedia('(dynamic-range: high)');
-let extended=false, rejected=false, currentPlace;
+let extended=false, rejected=false, currentPlace, shuffling;
 highRange.addEventListener?.('change',()=>{rejected=false;});
-document.getElementById('glcanvas').addEventListener('webglcontextrestored',()=>{
-  extended=false;
-  rejected=false;
-});
+// A phone may take the graphics card from a page, and with it goes all that a piece had there. The page
+// begins again once it is looked at, but does not go on doing so where it is lost at once.
+function beginAgain(){
+  if(document.hidden)return document.addEventListener('visibilitychange',beginAgain,{once:true});
+  const now=Date.now(),before=Number(sessionStorage.getItem('lost'));
+  sessionStorage.setItem('lost',now);
+  if(now-before>60000){
+    const url=new URL(location),name=document.querySelector(`#controls [data-index="${currentPlace}"]`)?.textContent;
+    if(name&&!shuffling)url.searchParams.set('piece',name.toLowerCase());
+    return location.replace(url);
+  }
+  const words=document.createElement('div');
+  words.id='loading';
+  words.textContent='The graphics card gave up. Reload the page to try again.';
+  document.body.append(words);
+}
+document.getElementById('glcanvas').addEventListener('webglcontextlost',beginAgain);
 function outputRange(ember){
   const want=!!ember && highRange.matches;
   if(want===extended)return Number(extended);
@@ -127,6 +140,7 @@ miniquad_add_plugin({register_plugin:function(imports){
   };
 },version:'0.1.0',name:'lull_floats'});
 miniquad_add_plugin({register_plugin:function(imports){imports.env.sound_seconds=function(){return soundContext?soundContext.currentTime:0;};imports.env.sound_rate=function(){return soundContext?soundContext.sampleRate:44100;};imports.env.register_place=registerPlace;imports.env.take_pick=takePick;imports.env.epoch_seconds=function(){return Date.now()/1000;};imports.env.gallery_changed=function(piece,shuffle,sound){
+  shuffling=shuffle;
   if(currentPlace!==piece){
     outputRange(false);
     currentPlace=piece;

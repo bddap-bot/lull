@@ -74,9 +74,16 @@ drawn taller every frame until it stands where it was developed (`rise.rs`), whe
 picture then takes over (`order.frag` has where and when).
 
 **The first look** is mist among the trees with the sun moving in it, while the picture has six seconds
-of turns, or until there are forty, or, on a slow card, what twenty seconds allow. Then the mist lifts from
-a picture that is finished. A screen that changes its shape keeps the picture it has, cut to fit, until
-one of the new shape can take its place.
+of turns, or until there are forty. After a few seconds a thin line tells how far it is. Then the mist
+lifts. A screen that changes its shape keeps the picture it has, cut to fit, until one of the new shape
+can take its place.
+
+**Slower cards.** A phone may be a thousand times slower at this than a big card. The first long frames
+tell how fast one is (`Pace`), and pictures are made no larger than it can develop in the time there
+is. Where one of the size of the screen would take too long, the mist lifts from a small draft, and a
+finer picture of the same stop takes its place when it is done. On the slowest, light is followed for
+two legs only, with a guess for the rest, tiles are smaller so that none holds up a frame, and more of
+each frame goes into the next picture.
 
 ## Sound
 

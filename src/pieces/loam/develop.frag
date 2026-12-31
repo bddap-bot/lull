@@ -6,6 +6,7 @@ uniform vec3 Right;
 uniform vec3 Up;
 uniform vec3 Ahead;
 uniform float Turn;  // Which sample of each pixel this is.
+uniform float Legs;  // How often light may be thrown on.
 uniform float Layer; // 0 what the crowns light, 1 what the sun does, 2 and 3 the same of the creek's bed, 4 what the creek mirrors, 5 how things are painted.
 
 float Seed,Own;
@@ -133,6 +134,7 @@ void main() {
    o=m.at+m.flat_*(over?-0.004:0.004);
    fine=false;
   }
+  if(Legs<float(BOUNCES)&&float(leg)>Legs-1.5) { light+=share*Above*GUESS; break; }
   float left=max(share.x,max(share.y,share.z));
   if(leg>1) { if(hash(Pixel+Turn*7.7+float(leg)*31.0)>left) break; share/=max(left,1e-3); }
  }

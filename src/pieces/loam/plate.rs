@@ -13,9 +13,12 @@ use std::collections::HashSet;
 pub const LAYERS: usize = 5;
 /// Those, and how things are painted, which only finishing needs.
 const SUMS: usize = LAYERS + 1;
-const TILE: u32 = 64;
+/// How wide a tile is for most cards.
+pub const TILE: u32 = 64;
 /// About how much each costs, against the first.
 const COST: [f32; SUMS] = [1., 0.45, 1.1, 0.6, 1., 0.25];
+/// And a turn of all of them, for as much of the picture as each is of.
+pub const TURN: f32 = 2.4;
 
 /// How wide and high the picture is of what the creek mirrors, which ripples soften.
 fn mirror(size: (u32, u32)) -> u32 {
@@ -27,22 +30,22 @@ fn canvases<const N: usize>(size: (u32, u32)) -> [Canvas; N] {
 }
 
 /// Lower left corners of the tiles of a canvas, those in the middle first.
-fn tiles((w, h): (u32, u32), wanted: impl Fn(u32, u32) -> bool) -> Vec<(u32, u32)> {
-    let mut all: Vec<_> = (0..h.div_ceil(TILE))
-        .flat_map(|j| (0..w.div_ceil(TILE)).map(move |i| (i * TILE, j * TILE)))
+fn tiles((w, h): (u32, u32), tile: u32, wanted: impl Fn(u32, u32) -> bool) -> Vec<(u32, u32)> {
+    let mut all: Vec<_> = (0..h.div_ceil(tile))
+        .flat_map(|j| (0..w.div_ceil(tile)).map(move |i| (i * tile, j * tile)))
         .filter(|(x, y)| wanted(*x, *y))
         .collect();
     let off = |(x, y): &(u32, u32)| {
-        (x + TILE / 2).abs_diff(w / 2).pow(2) + (y + TILE / 2).abs_diff(h / 2).pow(2)
+        (x + tile / 2).abs_diff(w / 2).pow(2) + (y + tile / 2).abs_diff(h / 2).pow(2)
     };
     all.sort_by_key(off);
     all
 }
 
 /// The tiles any of the creek is seen in, or beside.
-fn creek(size: (u32, u32)) -> HashSet<(u32, u32)> {
+fn creek(size: (u32, u32), tile: u32) -> HashSet<(u32, u32)> {
     const SAMPLES: (u32, u32) = (64, 600);
-    const BESIDE: f32 = 48.;
+    const BESIDE: i32 = 48;
     let told = view(size);
     let [right, up, ahead] = [9, 12, 15].map(|i| Vec3::from_slice(&told[i..i + 3]));
     let mut wet = HashSet::new();
@@ -60,9 +63,11 @@ fn creek(size: (u32, u32)) -> HashSet<(u32, u32)> {
                 (p.dot(right) / far / told[0] * 0.5 + 0.5) * size.0 as f32,
                 (p.dot(up) / far / told[1] * 0.5 + 0.5) * size.1 as f32,
             ];
-            for (dx, dy) in [(-1., -1.), (1., -1.), (-1., 1.), (1., 1.)] {
-                let tile = |at: f32| (at.max(0.) as u32) / TILE * TILE;
-                wet.insert((tile(at[0] + dx * BESIDE), tile(at[1] + dy * BESIDE)));
+            let corner = |at: f32| (at.max(0.) as u32) / tile * tile;
+            for dx in (-BESIDE..=BESIDE).step_by(tile as usize) {
+                for dy in (-BESIDE..=BESIDE).step_by(tile as usize) {
+                    wet.insert((corner(at[0] + dx as f32), corner(at[1] + dy as f32)));
+                }
             }
         }
     }
@@ -82,6 +87,8 @@ pub struct Darkroom {
     pub bare_of: Option<u64>,
     /// Whether that is what is being summed.
     barely: bool,
+    /// How wide its tiles are.
+    wide: u32,
     /// Whole turns all have had, and where in the present one it is.
     pub turns: u32,
     layer: usize,
@@ -89,14 +96,14 @@ pub struct Darkroom {
 }
 
 impl Darkroom {
-    pub fn new(size: (u32, u32)) -> Self {
-        let creek = creek(size);
+    pub fn new(size: (u32, u32), tile: u32) -> Self {
+        let creek = creek(size, tile);
         let creek = |x: u32, y: u32| creek.contains(&(x, y));
         // Only what lies above the level is mirrored, which is a square stood on its corner.
         let mirror = mirror(size);
         let above = |x: u32, y: u32| {
             let half = mirror as i32 / 2;
-            let off = |a: u32| (a as i32 - half).max(half - a as i32 - TILE as i32).max(0);
+            let off = |a: u32| (a as i32 - half).max(half - a as i32 - tile as i32).max(0);
             off(x) + off(y) < half
         };
         let whole = |_: u32, _: u32| true;
@@ -105,16 +112,17 @@ impl Darkroom {
             sums: canvases(size),
             drafts: std::array::from_fn(|_| Canvas::of_light(size)),
             tiles: [
-                tiles(size, whole),
-                tiles(size, whole),
-                tiles(size, creek),
-                tiles(size, creek),
-                tiles((mirror, mirror), above),
-                tiles(size, whole),
+                tiles(size, tile, whole),
+                tiles(size, tile, whole),
+                tiles(size, tile, creek),
+                tiles(size, tile, creek),
+                tiles((mirror, mirror), tile, above),
+                tiles(size, tile, whole),
             ],
             bare: std::array::from_fn(|_| Canvas::of_light(size)),
             bare_of: None,
             barely: false,
+            wide: tile,
             turns: 0,
             layer: 0,
             tile: 0,
@@ -144,14 +152,15 @@ impl Darkroom {
     fn some(&mut self, tools: &Develop, light: &Light, most: f32) -> f32 {
         let sum = &self.sums[self.layer];
         let told = tools.uniforms(sum.size, self.turns, self.layer, self.barely, light);
-        let cost = (TILE * TILE) as f32 * COST[self.layer];
+        let wide = self.wide;
+        let cost = (wide * wide) as f32 * COST[self.layer];
         let many = ((most / cost).ceil() as usize).max(1);
         let tiles = &self.tiles[self.layer][self.tile..];
         let tiles = &tiles[..many.min(tiles.len())];
         // To begin a pass costs more than a tile does, so all of them share one.
         sum.begin(None);
         for (i, (x, y)) in tiles.iter().enumerate() {
-            sum.within(*x, *y, TILE.min(sum.size.0 - x), TILE.min(sum.size.1 - y));
+            sum.within(*x, *y, wide.min(sum.size.0 - x), wide.min(sum.size.1 - y));
             if i == 0 {
                 tools.program.draw(&tools.square, &tools.textures, &told, 1);
             } else {
@@ -172,12 +181,14 @@ impl Darkroom {
         spent
     }
 
-    /// Spends about so much, and stops early between turns once there have been enough.
-    pub fn work(&mut self, tools: &Develop, light: &Light, spend: f32, enough: u32) {
+    /// Spends about so much, and stops early between turns once there have been enough. Tells what it
+    /// has spent.
+    pub fn work(&mut self, tools: &Develop, light: &Light, spend: f32, enough: u32) -> f32 {
         let mut spent = 0.;
         while spent < spend && !self.whole(enough) {
             spent += self.some(tools, light, spend - spent);
         }
+        spent
     }
     pub fn whole(&self, enough: u32) -> bool {
         self.turns >= enough && self.between()
@@ -245,10 +256,12 @@ pub struct Develop {
     pub order: Program,
     pub textures: [TextureId; 5],
     pub things: f32,
+    /// How often light may be thrown on before the rest of it is guessed.
+    pub legs: f32,
     pub measured: [f32; 4],
 }
 
-const TOLD: usize = VIEW_FLOATS + LIGHT_FLOATS + 8;
+const TOLD: usize = VIEW_FLOATS + LIGHT_FLOATS + 9;
 
 impl Develop {
     fn uniforms(
@@ -264,6 +277,7 @@ impl Develop {
             &light.told(),
             &[turn as f32, layer as f32, self.things, barely as u32 as f32],
             &self.measured,
+            &[self.legs],
         ])
     }
     fn told() -> Vec<(&'static str, UniformType)> {
@@ -275,6 +289,7 @@ impl Develop {
             ("Things", UniformType::Float1),
             ("Bare", UniformType::Float1),
             ("Measured", UniformType::Float4),
+            ("Legs", UniformType::Float1),
         ]);
         told
     }
@@ -329,16 +344,20 @@ pub struct Plate {
     pub order: Canvas,
     pub cuts: Vec<Cut>,
     pub cells: Vec<f32>,
+    /// Whether a better one of its stop is to come. Only the next jump needs the order, so it has none.
+    pub draft: bool,
 }
 
 /// A plate as it is made from the sums, some of it each frame.
 pub struct Finishing {
     pub plate: Plate,
     band: u32,
+    bands: u32,
 }
 const BANDS: u32 = 12;
 /// The order is worked out by many rays through each pixel, so less of it at a time.
 const ORDER_BANDS: u32 = 60;
+const FILTERED: u32 = BANDS * WORK.len() as u32;
 /// Which layer is smoothed, in which pass of how many.
 const WORK: [(usize, usize, usize); 10] = [
     (0, 0, 4),
@@ -362,6 +381,7 @@ impl Finishing {
         size: (u32, u32),
         (cells, cuts): (Vec<f32>, Vec<Cut>),
         spare: Option<Plate>,
+        draft: bool,
     ) -> Self {
         let plate = match spare.filter(|spare| spare.size == size) {
             Some(spare) => Plate {
@@ -369,6 +389,7 @@ impl Finishing {
                 light,
                 cells,
                 cuts,
+                draft,
                 ..spare
             },
             None => Plate {
@@ -379,15 +400,20 @@ impl Finishing {
                 order: Canvas::of_light(size),
                 cells,
                 cuts,
+                draft,
             },
         };
-        Self { plate, band: 0 }
+        let bands = FILTERED + if draft { 0 } else { ORDER_BANDS };
+        Self {
+            plate,
+            band: 0,
+            bands,
+        }
     }
     /// Makes one band more, and tells whether that was the last. `before` is the picture it will
     /// take the place of.
     pub fn band(&mut self, room: &Darkroom, tools: &Develop, before: Option<&Plate>) -> bool {
         assert_eq!(room.size, self.plate.size);
-        const FILTERED: u32 = BANDS * WORK.len() as u32;
         let (work, band) = match self.band.checked_sub(FILTERED) {
             None => ((self.band / BANDS) as usize, self.band % BANDS),
             Some(band) => (WORK.len(), band),
@@ -401,13 +427,13 @@ impl Finishing {
             let bare = room.bare_of == Some(self.plate.stop);
             let told = tools.uniforms(to.size, 0, bare as usize, false, &self.plate.light);
             let mut seen = tools.textures;
-            if let Some(before) = before.filter(|before| before.size == to.size) {
+            if let Some(before) = before.filter(|before| before.size == to.size && !before.draft) {
                 seen[4] = before.order.texture;
             }
             tools.order.draw(&tools.square, &seen, &told, 1);
             gpu::end();
         }
         self.band += 1;
-        self.band == FILTERED + ORDER_BANDS
+        self.band == self.bands
     }
 }

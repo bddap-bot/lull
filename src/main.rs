@@ -160,14 +160,8 @@ async fn main() {
         }
     }
     audio::init();
-    let mut places = Vec::new();
-    for entry in CATALOG {
-        places.push(if entry.preload {
-            Some((entry.open)().await)
-        } else {
-            None
-        });
-    }
+    // Each is opened when it is first asked for.
+    let mut places: Vec<Option<Box<dyn pieces::Place>>> = CATALOG.iter().map(|_| None).collect();
     #[cfg(target_arch = "wasm32")]
     let initial = initial_choice();
     #[cfg(not(target_arch = "wasm32"))]

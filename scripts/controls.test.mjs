@@ -40,25 +40,28 @@ const inChromium = () =>
     ],
   });
 
-// WebKit's optimizing compiler now and then breaks the forest's trees, which every page builds before it
-// draws: https://github.com/bddap-bot/lull/issues/15. Such a page is opened again. Any other error fails.
+// WebKit's optimizing compiler now and then breaks the forest's trees while they are built:
+// https://github.com/bddap-bot/lull/issues/15. What goes to the forest there is begun again. Any other
+// error fails.
 const knownTrap = /^Out of bounds memory access/;
-
-async function open(browser, device, options = {}) {
+let trapped;
+async function pastTheTrap(body) {
   for (let again = 4; ; again--) {
-    const page = await opened(browser, device, options, again > 0);
-    if (page) return page;
+    const trap = new Promise((resolve) => { trapped = again > 0 ? resolve : undefined; });
+    const run = body();
+    const met = await Promise.race([run.then(() => false), trap.then(() => true)]).finally(() => { trapped = undefined; });
+    if (!met) return;
+    run.catch(() => {});
+    console.log("WebKit's known trap: beginning again");
   }
 }
-async function opened(browser, device, { url = address, piece = "dice", script, deviceScaleFactor = 1 }, again) {
+
+async function open(browser, device, { url = address, piece = "dice", script, deviceScaleFactor = 1 } = {}) {
   const context = await browser.newContext({ ...device, deviceScaleFactor });
   const page = await context.newPage();
-  let drawn = false;
-  const trapped = new Promise((resolve) => {
-    page.on("pageerror", (error) => {
-      if (!again || drawn || browser.browserType() !== webkit || !knownTrap.test(error.message)) assert.fail(error);
-      resolve(true);
-    });
+  page.on("pageerror", (error) => {
+    if (!trapped || browser.browserType() !== webkit || !knownTrap.test(error.message)) assert.fail(error);
+    trapped();
   });
   page.on("console", (message) => { if (message.type() === "error" && !message.text().startsWith("Ignored attempt to cancel a touchcancel event with cancelable=false")) assert.fail(message.text()); });
   await page.addInitScript(() => {
@@ -73,17 +76,10 @@ async function opened(browser, device, { url = address, piece = "dice", script, 
   });
   if (script) await page.addInitScript(script);
   await page.goto(`${url}?piece=${piece}`);
-  const draws = page.waitForFunction(() => globalThis.playing || document.getElementById("controls")?.dataset.sound, null, {
+  await page.waitForFunction(() => globalThis.playing || document.getElementById("controls")?.dataset.sound, null, {
     timeout: 90000,
     polling: 100,
   });
-  if (await Promise.race([trapped, draws.then(() => false)])) {
-    draws.catch(() => {});
-    console.log("WebKit's known trap: opening the page again");
-    await context.close();
-    return null;
-  }
-  drawn = true;
   return page;
 }
 const opacity = (page) => page.evaluate(() => getComputedStyle(document.getElementById("controls")).opacity);
@@ -291,7 +287,19 @@ test("an iPhone is told the way to the Home Screen", { timeout: 240000 }, async 
   await assertBare(tab);
 });
 
-test("WebKit draws every piece", { timeout: 180000 }, async () => {
+test("a page that loses the graphics card begins again, but only once in a while", { timeout: 180000 }, async () => {
+  const page = await open(await inChromium(), { viewport: { width: 320, height: 180 } });
+  const lose = () => page.evaluate(() => gl.getExtension("WEBGL_lose_context").loseContext());
+  const chosen = () => page.waitForFunction(() => document.querySelector("#controls [data-index='2']")?.ariaPressed === "true", null, { timeout: 90000 });
+  await page.keyboard.press("3");
+  await chosen();
+  await Promise.all([page.waitForEvent("load"), lose()]);
+  await chosen();
+  await lose();
+  await page.getByText("The graphics card gave up").waitFor();
+});
+
+test("WebKit draws every piece", { timeout: 180000 }, () => pastTheTrap(async () => {
   const page = await open(await launch(webkit, {}), devices["iPhone 15"]);
   // The first report precedes loading. The next follows a submitted frame.
   await page.evaluate(() => {
@@ -322,7 +330,7 @@ test("WebKit draws every piece", { timeout: 180000 }, async () => {
     }, frame.toString("base64"));
     assert.ok(colors > 2000, `${piece} drew ${colors} colors`);
   }
-});
+}));
 
 test("Nacre opens directly, owns its sound, and participates in hourly selection", { timeout: 180000 }, async () => {
   const page = await open(await inChromium(), { viewport: { width: 320, height: 180 } }, {
@@ -379,7 +387,7 @@ test("Nacre opens directly, owns its sound, and participates in hourly selection
 });
 
 for (const engine of [chromium, webkit]) {
-  test(`${engine.name()} pad browses every piece and returns to shuffle`, { timeout: 300000 }, async () => {
+  test(`${engine.name()} pad browses every piece and returns to shuffle`, { timeout: 300000 }, () => pastTheTrap(async () => {
     const page = await open(engine === chromium ? await inChromium() : await launch(engine, {}), {
       viewport: { width: 480, height: 270 },
     }, {
@@ -438,7 +446,7 @@ for (const engine of [chromium, webkit]) {
     await page.keyboard.press("Enter");
     await selected("Digit" + (1 + pieces.indexOf(next.toLowerCase())));
     assert.ok(await page.locator("#chooser").isHidden());
-  });
+  }));
 }
 
 // Vale draws the landscape to the screen from texture unit zero. During a

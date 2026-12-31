@@ -11,16 +11,21 @@ use macroquad::prelude::{vec3, Mat4, Quat, Vec3};
 use std::collections::HashMap;
 use std::f32::consts::{PI, TAU};
 use std::ops::Range;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Texels to a row of what is told to the shaders.
 pub const ACROSS: usize = 2048;
 
-/// Shapes, boxed for the rays, as texels.
-#[derive(Default)]
-pub struct Store {
+/// Shapes, boxed for the rays, as only the card needs them.
+pub struct Texels {
     pub nodes: Vec<f32>,
     pub faces: Vec<f32>,
-    pub shapes: Vec<Kept>,
+}
+/// Rows of both, so that neither has to move as it grows, which would take twice its room.
+const ROWS: [usize; 2] = [880, 3144];
+pub struct Store {
+    texels: Texels,
+    shapes: Vec<Kept>,
 }
 #[derive(Clone, Copy)]
 pub struct Kept {
@@ -89,10 +94,11 @@ impl Store {
         let (nodes, order) = tree(&boxes, MOST, vec3(0., 1., 0.3)).await;
         let measure = Measure::of(nodes[0].bounds);
         let Measure { low, step } = measure;
-        self.nodes.extend([low.x, low.y, low.z, step]);
-        let root = self.nodes.len() / 4;
-        let first = self.faces.len() / 16;
-        tell(&mut self.nodes, &nodes, measure, |node| {
+        let Texels { nodes: told, faces } = &mut self.texels;
+        told.extend([low.x, low.y, low.z, step]);
+        let root = told.len() / 4;
+        let first = faces.len() / 16;
+        tell(told, &nodes, measure, |node| {
             (first as u32 + node.first) * 8 + node.count
         });
         for i in order {
@@ -104,11 +110,10 @@ impl Store {
                 (measure.told(b.at) - from, b.normal),
                 (measure.told(c.at) - from, c.normal),
             ] {
-                self.faces.extend([at.x, at.y, at.z, folded(normal)]);
+                faces.extend([at.x, at.y, at.z, folded(normal)]);
             }
-            self.faces
-                .extend([a, b, c].map(|point| pack(point.on[0], point.on[1])));
-            self.faces.push(*stuff);
+            faces.extend([a, b, c].map(|point| pack(point.on[0], point.on[1])));
+            faces.push(*stuff);
         }
         self.shapes.push(Kept {
             root: root as u32,
@@ -144,9 +149,9 @@ fn tell(texels: &mut Vec<f32>, nodes: &[Node], measure: Measure, held: impl Fn(&
     texels.extend([0., 0., 0., END]);
 }
 
-/// Where each sort of shape is in the store.
+/// All shapes, and which of them are of each sort.
 pub struct Library {
-    pub store: Store,
+    pub shapes: Vec<Kept>,
     /// The water's skin, which is also drawn.
     pub skin: Shape,
     pub water: usize,
@@ -199,17 +204,23 @@ fn grown(i: usize) -> Shape {
     mushroom(i / (AGES * ALIKE), i / ALIKE % AGES, i as u64 + 11)
 }
 
-struct Making(Store);
-impl Making {
+struct Making<'a> {
+    store: Store,
+    /// What share of all is made, in thousandths.
+    made: &'a AtomicU32,
+}
+impl Making<'_> {
     async fn many(&mut self, count: usize, make: impl Fn(u64) -> Shape) -> Range<usize> {
-        let first = self.0.shapes.len();
+        let first = self.store.shapes.len();
         for i in 0..count {
             let shape = make(i as u64);
-            self.0.keep(&shape).await;
+            self.store.keep(&shape).await;
+            let faces = self.store.texels.faces.len() as f32;
+            let made = 1000. * faces / (ROWS[1] * ACROSS * 4) as f32;
+            self.made.store(made as u32, Ordering::Relaxed);
             rest().await;
         }
-
-        first..self.0.shapes.len()
+        first..self.store.shapes.len()
     }
 }
 
@@ -227,8 +238,15 @@ pub const TRUNKS: [(f32, f32, f32, usize, usize); 9] = [
 ];
 
 impl Library {
-    pub async fn make() -> Self {
-        let mut making = Making(Store::default());
+    pub async fn make(made: &AtomicU32) -> (Self, Texels) {
+        let [nodes, faces] = ROWS.map(|rows| Vec::with_capacity(rows * ACROSS * 4));
+        let mut making = Making {
+            store: Store {
+                texels: Texels { nodes, faces },
+                shapes: Vec::new(),
+            },
+            made,
+        };
         let water = making.many(1, |_| ground::water()).await.start;
         let land = making.many(1, |_| ground::land()).await.start;
         let mut fixed = Vec::new();
@@ -279,7 +297,7 @@ impl Library {
             up.map(|(_, p)| (p.at, p.normal)).collect()
         };
         let rock_tops = shapes.iter().map(tops).collect();
-        Self {
+        let library = Self {
             water,
             land,
             fixed,
@@ -342,9 +360,10 @@ impl Library {
                 .many(KINDS.len() * AGES * ALIKE, |i| grown(i as usize))
                 .await
                 .start,
-            store: making.0,
+            shapes: making.store.shapes,
             skin: ground::water(),
-        }
+        };
+        (library, making.store.texels)
     }
 }
 
@@ -1113,7 +1132,7 @@ pub async fn told(library: &Library, things: &[Thing]) -> Told {
         if i % 2000 == 0 {
             rest().await;
         }
-        let Bounds { low, high } = library.store.shapes[thing.shape].bounds;
+        let Bounds { low, high } = library.shapes[thing.shape].bounds;
         let (middle, half) = ((low + high) * 0.5, (high - low) * 0.5);
         let m = thing.placed;
         let reach = m.x_axis.truncate().abs() * half.x
@@ -1139,7 +1158,7 @@ pub async fn told(library: &Library, things: &[Thing]) -> Told {
         if i % 300 == 0 {
             rest().await;
         }
-        let kept = &library.store.shapes[thing.shape];
+        let kept = &library.shapes[thing.shape];
         let Measure { low, step } = kept.measure;
         let into = Mat4::from_scale(Vec3::splat(1. / step)) * Mat4::from_translation(-low);
         let m = (into * thing.placed.inverse()).transpose();
@@ -1163,6 +1182,7 @@ pub async fn told(library: &Library, things: &[Thing]) -> Told {
 }
 
 /// A mushroom that comes up in the passage into its stop, as it stands whole.
+#[derive(Clone)]
 pub struct Moving {
     pub which: usize,
     pub foot: Vec3,
@@ -1306,26 +1326,24 @@ pub mod tests {
         }
     }
 
+    fn made() -> &'static (Library, Texels) {
+        static MADE: std::sync::OnceLock<(Library, Texels)> = std::sync::OnceLock::new();
+        MADE.get_or_init(|| at_once(Library::make(&AtomicU32::new(0))))
+    }
     fn library() -> &'static Library {
-        static LIBRARY: std::sync::OnceLock<Library> = std::sync::OnceLock::new();
-        LIBRARY.get_or_init(|| at_once(Library::make()))
+        &made().0
     }
 
     #[test]
     fn every_stop_of_two_years_stands() {
-        let library = library();
-        for (what, texels) in [
-            ("nodes", &library.store.nodes),
-            ("faces", &library.store.faces),
-        ] {
-            assert!(texels.iter().all(|x| x.is_finite()), "{what}");
-            // As many rows as any card has.
-            assert!(
-                texels.len() / 4 / ACROSS < 4096,
-                "{what}: {}",
-                texels.len() / 4 / ACROSS
-            );
+        let (library, texels) = made();
+        for (texels, rows) in [&texels.nodes, &texels.faces].into_iter().zip(ROWS) {
+            assert!(texels.iter().all(|x| x.is_finite()));
+            let most = rows * ACROSS * 4;
+            assert!(texels.len() <= most && texels.len() * 100 > most * 99);
         }
+        // As many as any card has.
+        assert!(ROWS.iter().all(|rows| *rows <= 4096));
         let first = 12_000_000;
         let kinds = |things: &[Thing]| {
             let fungi = things.iter().filter(|t| t.shape >= library.fungi);

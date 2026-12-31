@@ -10,6 +10,7 @@ uniform vec3 Ahead;
 uniform vec4 Sway;
 uniform float Time;
 uniform vec4 Crop; // How much of each plate shows on this screen.
+uniform vec2 Made; // How much of the first picture is, and how plainly that is told.
 uniform vec4 Air;  // Mist, exposure, the light of the day, how far the mist before the first picture has lifted.
 uniform sampler2D Sky;
 uniform highp sampler2D Lit;
@@ -133,5 +134,10 @@ void main() {
  c=mix(c,c*c*(3.0-2.0*c),0.25);
  float fleck=hash(gl_FragCoord.xy*0.73+fract(Time*3.77)*vec2(57.0,229.0))+speck-1.0;
  c+=fleck*0.020*(1.0-0.6*c);
+ if(Made.y>0.0) { // A line that fills.
+  vec2 on=(At-vec2(0.5,0.38))*Size,half_=vec2(min(0.16*Size.x,150.0),1.0);
+  vec2 off=smoothstep(half_+0.5,half_-0.5,abs(on));
+  c=mix(c,vec3(0.86,0.88,0.80),off.x*off.y*Made.y*(on.x<(Made.x*2.0-1.0)*half_.x?0.75:0.16));
+ }
  gl_FragColor=vec4(c,1);
 }
