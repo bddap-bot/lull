@@ -328,7 +328,8 @@ test("WebKit draws every piece", { timeout: 180000 }, () => pastTheTrap(async ()
       context.drawImage(image, 0, 0);
       return new Set(new Uint32Array(context.getImageData(0, 0, width, height).data.buffer)).size;
     }, frame.toString("base64"));
-    assert.ok(colors > 2000, `${piece} drew ${colors} colors`);
+    // Loam opens on a mist that has from 800 to 4000, by the season. A flat frame has a few.
+    assert.ok(colors > 250, `${piece} drew ${colors} colors`);
   }
 }));
 
