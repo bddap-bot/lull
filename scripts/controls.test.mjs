@@ -367,7 +367,7 @@ test("Nacre opens directly, owns its sound, and participates in hourly selection
   await page.waitForFunction(() => activeSources.size > 0);
   assert.ok(await page.evaluate(() => [...activeSources].every((s) => !s.loop && Math.abs(s.buffer.duration - 10) < 0.001)));
   await page.keyboard.press("2");
-  await page.waitForFunction(() => selection[0] === 1 && activeSources.size === 1 && [...activeSources][0].loop && Math.abs([...activeSources][0].buffer.duration - 96) < 0.001, null, { timeout: 3000, polling: 50 });
+  await page.waitForFunction(() => selection[0] === 1 && activeSources.size === 1 && [...activeSources][0].loop && Math.abs([...activeSources][0].buffer.duration - 96) < 0.001, null, { timeout: 15000, polling: 50 });
   await page.keyboard.press("4");
   await page.waitForFunction(() => selection[0] === 3 && activeSources.size > 0 && [...activeSources].every((s) => !s.loop));
   await page.keyboard.press("m");

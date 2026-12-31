@@ -298,7 +298,7 @@ impl Pace {
         // The first ones still wait for what was there before them.
         const TELLING: u32 = 7;
         let (done, seconds, frames) = self.late;
-        (frames >= TELLING).then(|| done / seconds)
+        (frames >= TELLING).then_some(done / seconds)
     }
     fn slow(&self) -> bool {
         self.known().is_some_and(|rate| rate < SLOW)

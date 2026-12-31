@@ -1,0 +1,6 @@
+# One version for everybody, or a new clippy holds back a build that passed where it was made.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["wasm32-unknown-unknown"]

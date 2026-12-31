@@ -1,8 +1,14 @@
+use crate::audio::{load_sound_from_bytes, play_sound, stop_sound, PlaySoundParams, Sound};
+use crate::slowly::slowly;
 use lull::dice_physics::{geometry::FaceChamber, Dance};
+use macroquad::experimental::coroutines::start_coroutine;
 use macroquad::prelude::*;
+use std::sync::{Arc, Mutex};
 
 pub struct Dice {
-    sound: Option<crate::audio::Sound>,
+    /// Made while the dice already tumble.
+    sound: Arc<Mutex<Option<Sound>>>,
+    playing: bool,
     material: Material,
     planes: Vec<Vec<Vec4>>,
     chambers: Vec<FaceChamber>,
@@ -12,33 +18,23 @@ pub struct Dice {
 
 impl super::Place for Dice {
     async fn open() -> Self {
-        let mut dice = Self::new();
-        dice.sound = crate::audio::load_sound_from_bytes(&lull::dice_audio::soundscape())
-            .await
-            .ok();
-        dice
+        Self::new()
     }
-    fn frame(&mut self, _: f64, _: bool) {
+    fn frame(&mut self, _: f64, heard: bool) {
+        if heard && !self.playing {
+            if let Some(sound) = &*self.sound.lock().unwrap() {
+                let (looped, volume) = (true, 0.45);
+                play_sound(sound, PlaySoundParams { looped, volume });
+                self.playing = true;
+            }
+        }
         self.draw(macroquad::prelude::get_frame_time());
     }
     fn hush(&mut self) {
-        if let Some(sound) = &self.sound {
-            crate::audio::stop_sound(sound);
+        if let Some(sound) = &*self.sound.lock().unwrap() {
+            stop_sound(sound);
         }
-    }
-    fn start(&self) {
-        if let Some(sound) = &self.sound {
-            crate::audio::play_sound(
-                sound,
-                crate::audio::PlaySoundParams {
-                    looped: true,
-                    volume: 0.45,
-                },
-            );
-        }
-    }
-    fn audio_available(&self) -> bool {
-        self.sound.is_some()
+        self.playing = false;
     }
 }
 impl Dice {
@@ -80,8 +76,15 @@ impl Dice {
             })
             .collect();
         let chambers = dance.solids.iter().map(FaceChamber::new).collect();
+        let sound = Arc::new(Mutex::new(None));
+        let made = sound.clone();
+        start_coroutine(async move {
+            let file = slowly(0.25, lull::dice_audio::soundscape()).await;
+            *made.lock().unwrap() = load_sound_from_bytes(&file).await.ok();
+        });
         Self {
-            sound: None,
+            sound,
+            playing: false,
             chambers,
             material,
             planes,

@@ -1,11 +1,15 @@
 use std::f64::consts::TAU;
 
-pub fn soundscape() -> Vec<u8> {
+/// Resting often.
+pub async fn soundscape() -> Vec<u8> {
     let rate = 24000u32;
     let seconds = 96;
     let count = rate as usize * seconds;
     let mut frames = Vec::with_capacity(count);
     for i in 0..count {
+        if i % 2048 == 0 {
+            crate::rest().await;
+        }
         let phase = i as f64 / count as f64;
         let mut stereo = [0.; 2];
         for (voice, cycles) in [10560., 15840., 21139., 26400., 31651.].iter().enumerate() {
@@ -21,15 +25,23 @@ pub fn soundscape() -> Vec<u8> {
         }
         frames.push(stereo.map(|sample| (sample * 12.) as f32));
     }
-    crate::wav(&frames, rate)
+    crate::wav_slowly(&frames, rate).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::Future;
+    use std::task::{Context, Poll, Waker};
     #[test]
     fn sound_is_quiet_stereo_and_periodic_at_the_seam() {
-        let wav = soundscape();
+        let mut making = std::pin::pin!(soundscape());
+        let mut context = Context::from_waker(Waker::noop());
+        let wav = loop {
+            if let Poll::Ready(wav) = making.as_mut().poll(&mut context) {
+                break wav;
+            }
+        };
         let samples: Vec<i16> = wav[44..]
             .as_chunks::<2>()
             .0

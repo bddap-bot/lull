@@ -266,12 +266,7 @@ async fn main() {
             places[selected] = Some((CATALOG[selected].open)().await);
         }
         let place = places[selected].as_mut().unwrap();
-        if active != requested {
-            if requested.is_some() {
-                place.start();
-            }
-            active = requested;
-        }
+        active = requested;
         let now = sound_clock();
         if now != sound_moved.0 {
             sound_moved = (now, t);
@@ -285,9 +280,7 @@ async fn main() {
             } else {
                 "Selected piece"
             };
-            let audio = if !place.audio_available() {
-                "Audio unavailable"
-            } else if sound == Sound::On {
+            let audio = if sound == Sound::On {
                 "Sound on · M mute"
             } else {
                 "Click / Space for sound · M toggle"

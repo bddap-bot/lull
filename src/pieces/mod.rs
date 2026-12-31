@@ -14,11 +14,7 @@ pub trait Place {
     where
         Self: Sized;
     fn frame(&mut self, elapsed: f64, heard: bool);
-    fn start(&self) {}
     fn hush(&mut self);
-    fn audio_available(&self) -> bool {
-        true
-    }
 }
 
 type Opening = Pin<Box<dyn Future<Output = Box<dyn Place>>>>;

@@ -58,7 +58,8 @@ same piece at each hour boundary. A new catalog may change the sequence.
 
 ## Build
 
-Install stable Rust. Linux builds need a C compiler, ALSA development headers,
+Install Rust with [rustup](https://rustup.rs), which reads the version from
+`rust-toolchain.toml`. Linux builds need a C compiler, ALSA development headers,
 and X11/OpenGL libraries (Debian/Ubuntu: `build-essential libasound2-dev
 libx11-dev libxi-dev libgl1-mesa-dev`).
 
@@ -78,7 +79,6 @@ on keyboard or pointer activity after a two-second grace period.
 `--forest`, `--dice`, `--ribbons`, `--nacre`, `--ember`, `--vale` or `--loam` opens that piece; in a browser, `?piece=forest` and so on.
 
 ```sh
-rustup target add wasm32-unknown-unknown
 npm ci
 npx playwright-core install --with-deps chromium
 sh scripts/build-web.sh
