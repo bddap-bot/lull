@@ -331,6 +331,11 @@ async function sample(page) {
   const began = performance.now();
   await page.evaluate("lullReset()");
   await sleep(seconds * 1000);
+  // A frame may take longer than the sample where there is no graphics card.
+  while ((await page.evaluate("lullSample().intervals.length")) === 0) {
+    if (performance.now() - began > (seconds + 60) * 1000) throw new Error("nothing is drawn");
+    await sleep(250);
+  }
   const result = await page.evaluate("lullSample()");
   const elapsed = (performance.now() - began) / 1000;
   const after = await page.cpuSeconds();
