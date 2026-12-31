@@ -235,6 +235,9 @@ Met met(vec3 o,vec3 d) {
   float leaf=s>0.5&&s<1.5?0.26+0.34*smoothstep(0.3,1.0,abs(on.x-0.5)*2.0):0.0;
   float soft=s>2.5&&s<3.5?0.22:0.0,lies=smoothstep(-0.05-soft,0.25+soft,Weather.y*1.13-0.50+0.60*(n.y-0.4)+0.25*(g-0.5)+0.60*(h-0.5)-leaf);
   lies*=step(0.001,Weather.y)*smoothstep(0.02,0.34,n.y)*step(wetline(p),p.y);
+  // It does not hold to the sides of a trunk or a stone.
+  if(s>2.5&&s<3.5) lies*=smoothstep(0.10,0.55,n.y+0.2*(g-0.5));
+  if(s>4.5&&s<5.5) lies*=smoothstep(0.50,0.78,n.y+0.25*(h-0.5));
   // By running water it melts from what lies on the bank.
   if(s>0.5&&s<4.6) lies*=smoothstep(0.10,0.65,p.y-wetline(p)+0.25*(g-0.5));
   m.color=mix(m.color,vec3(0.88,0.91,0.95),lies); m.through*=1.0-lies; m.gloss=mix(m.gloss,0.15,lies);

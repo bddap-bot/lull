@@ -306,7 +306,7 @@ impl Library {
             .many(shapes.len(), |i| shapes[i as usize].clone())
             .await;
         let rock_snow = making
-            .many(shapes.len(), |i| shapes[i as usize].snowed(0.34, 0.60))
+            .many(shapes.len(), |i| shapes[i as usize].snowed(0.30, 0.80))
             .await;
         let tops = |shape: &Shape| {
             let around = |p: Vec3| (p.x.hypot(p.z)).min(1.);
@@ -374,7 +374,12 @@ impl Library {
             fungi_snow: making
                 .many(wintry().count() * AGES * ALIKE, |i| {
                     let which = wintry().nth(i as usize / (AGES * ALIKE)).unwrap();
-                    grown(which * AGES * ALIKE + i as usize % (AGES * ALIKE)).snowed(0.07, 0.45)
+                    let on = grown(which * AGES * ALIKE + i as usize % (AGES * ALIKE));
+                    let on = match KINDS[which].body {
+                        Body::Ball => on.stopped(),
+                        _ => on,
+                    };
+                    on.snowed(0.07, 0.45)
                 })
                 .await
                 .start,

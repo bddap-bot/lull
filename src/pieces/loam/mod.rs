@@ -81,7 +81,7 @@ const UNSEEN: f32 = 60.;
 /// How far a passage has got when dusk begins, when it is night, and when dawn begins and is over.
 const NIGHT: [f32; 4] = [0., 0.21, 0.46, 0.82];
 /// When the first leaf of the next stop's ground takes its place, and by when the last has.
-const TURNS: [f32; 2] = [0.10, NIGHT[2]];
+const TURNS: [f32; 2] = [0.17, NIGHT[2]];
 /// While the darkest cloud passes, in which old mushrooms and plants go and those that stayed are seen as
 /// they are now.
 const CLOUD: [f32; 4] = [0.26, 0.32, 0.345, 0.42];
@@ -1131,7 +1131,7 @@ impl Loam {
             // so it skips from one run to the other in an instant without light.
             let over = *passed > midnight;
             let run = smoothstep(0., 1., *passed) - over as u8 as f32;
-            for (sway, by) in moment.sway.iter_mut().zip([36., 18., 18., -18.]) {
+            for (sway, by) in moment.sway.iter_mut().zip([20., 10., 10., -10.]) {
                 *sway += run * by;
             }
             let [dark, darker] = [NIGHT, CLOUD].map(|[from, full, ends, over]| {

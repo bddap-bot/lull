@@ -48,7 +48,8 @@ vec3 sunned(Met m,vec3 d) {
 void main() {
  vec2 pixel=gl_FragCoord.xy; Pixel=pixel; Seed=0.0; Own=0.0;
  bool mirror=Layer>3.5&&Layer<4.5,plain=Layer>4.5;
- vec2 u=pick();
+ // All pixels step through the same spots, for an edge to be smooth after few turns.
+ vec2 u=fract(0.5+Turn*vec2(0.7548776662,0.5698402910)); Seed=1.0;
  // A tent wide enough that no edge is a staircase.
  u=vec2(u.x<0.5?sqrt(2.0*u.x)-1.0:1.0-sqrt(2.0-2.0*u.x),u.y<0.5?sqrt(2.0*u.y)-1.0:1.0-sqrt(2.0-2.0*u.y));
  vec2 on=((pixel+u*0.85)/Size*2.0-1.0)*Lens.xy;
