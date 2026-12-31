@@ -82,9 +82,9 @@ const UNSEEN: f32 = 60.;
 const NIGHT: [f32; 4] = [0., 0.21, 0.46, 0.82];
 /// When the first leaf of the next stop's ground takes its place, and by when the last has.
 const TURNS: [f32; 2] = [0.10, NIGHT[2]];
-/// While the darkest cloud passes, in which the old mushrooms go and those that stayed are seen as
+/// While the darkest cloud passes, in which old mushrooms and plants go and those that stayed are seen as
 /// they are now.
-const CLOUD: [f32; 4] = [0.26, 0.31, 0.35, 0.41];
+const CLOUD: [f32; 4] = [0.26, 0.32, 0.345, 0.42];
 /// What share of that time one leaf or stone takes.
 const TURNING: f32 = 0.5;
 /// When the shadows of what comes up begin to lie round it, and when they are all there.
@@ -1125,27 +1125,28 @@ impl Loam {
             tools.stream.turn(shown, 1.);
         }
         let passing = self.passing.as_ref();
-        let mut day = 1.;
+        let (mut day, midnight) = (1., mix(NIGHT[1], NIGHT[2], 0.5));
         if let Some(Passing { passed, .. }) = passing.filter(|passing| passing.year) {
-            // A day goes by, in which the sun runs over the floor.
-            let run = passed * passed * (3. - 2. * passed);
-            for (sway, by) in moment.sway.iter_mut().zip([68., 34., 34., -34.]) {
+            // A day goes by, in which the sun runs over the floor. It ends where the next stop has it,
+            // so it skips from one run to the other in an instant without light.
+            let over = *passed > midnight;
+            let run = smoothstep(0., 1., *passed) - over as u8 as f32;
+            for (sway, by) in moment.sway.iter_mut().zip([36., 18., 18., -18.]) {
                 *sway += run * by;
             }
             let [dark, darker] = [NIGHT, CLOUD].map(|[from, full, ends, over]| {
                 smoothstep(from, full, *passed) * smoothstep(over, ends, *passed)
             });
-            day = (-2.1 * dark - 1.8 * darker).exp2();
-            if *passed > mix(NIGHT[1], NIGHT[2], 0.5) {
+            day = (-2.1 * dark - 3.0 * darker).exp2()
+                * smoothstep(0., 0.02, (passed - midnight).abs());
+            if *passed > midnight {
                 tools.stream.turn(shown, dt * 0.6);
             }
         }
         let times = ((dt * 60.).round() as usize).clamp(1, 3);
         // Whose picture is seen.
         let over = match passing {
-            Some(passing) if passing.year && passing.passed < mix(NIGHT[1], NIGHT[2], 0.5) => {
-                &passing.from
-            }
+            Some(passing) if passing.year && passing.passed < midnight => &passing.from,
             _ => shown,
         };
         // The night leads to the ground as it was, and the dawn from that to what has come up on it.

@@ -21,8 +21,8 @@ vec2 risen(vec2 at,vec2 off) {
 // Whether what the last ray met is part of a mushroom.
 bool fungal(float stuff) { return stuff==CAP||stuff==GILL||stuff==STEM||stuff==BRACKET||stuff==WART; }
 // That, and when what is here takes its place as the ground turns to that of this stop, in 0..1: each
-// leaf by itself, and what is wide in patches. A mushroom is told by 2, for those all go at once in the
-// darkest moment, and by one below zero in the second channel, which is zero for all else.
+// leaf by itself, and what is wide in patches. A mushroom or a plant is told by 2, for those all go at
+// once in the darkest moment, and by one below zero in the second channel, which is zero for all else.
 void main() {
  vec2 new_=risen(At,vec2(0)); float own=0.0,turns=0.5;
  if(new_.x>0.0) {
@@ -37,8 +37,8 @@ void main() {
   stuff=floor(stuff);
   if(stuff==SOIL||stuff==BARK||stuff==ROCK||stuff==SNOW||stuff==WATER) turns=smoothstep(0.3,0.7,fractal3(p*0.7).x);
   vec4 kept=fetch(Tops,Things+Thing*4.0+3.0,TOP_ROWS);
-  // The snow on one goes with it.
-  if(fungal(stuff)||(stuff==SNOW&&(kept.w>=1.0||kept.z<0.0))) {
+  // The snow on one goes with it, and a plant whole: they are told by a second seed below zero.
+  if(fungal(stuff)||kept.z<0.0||(stuff==SNOW&&kept.w>=1.0)) {
    turns=2.0;
    if(new_.x==0.0) own=-1.0;
   }

@@ -385,9 +385,11 @@ pub fn frond(seed: u64, long: f32) -> Shape {
         let above = right.cross(ahead);
         for side in [-1., 1.] {
             let bow = 0.25 + 0.2 * chance(seed * 100 + i, 50);
+            let own = chance(seed * 100 + i, if side > 0. { 51 } else { 52 });
             let pinna = Shape::sheet(Stuff::Green, 2, 26, |u, w| {
                 // Lobes all along it.
-                let lobe = 0.45 + 0.55 * ((w * 13. * PI).sin().abs()).powf(0.6);
+                let lobe =
+                    0.45 + 0.55 * (((w * (12. + 2. * own) + own) * PI).sin().abs()).powf(0.6);
                 let wide = reach * 0.110 * (1. - w * 0.9) * lobe;
                 let out = right * side * w * reach + ahead * (0.30 * w + 0.10 * w * w) * reach;
                 at + out

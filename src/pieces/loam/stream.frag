@@ -110,7 +110,8 @@ void main() {
  if(falls>0.0) {
   float down=1.0-fallen(-At.z);
   vec2 q=vec2(At.x+0.06*sin(At.y*9.0+At.x*5.0),At.y);
-  float threads=grain(vec2(q.x*6.0,Time*5.0+q.y*2.0)).x*0.45+grain(vec2(q.x*19.0+9.0,Time*8.0+q.y*4.0)).z*0.35+grain(vec2(q.x*41.0,Time*9.0+q.y*6.0)).x*0.20;
+  // Rates in quarters, for the noise to come round when the time does.
+  float threads=grain(vec2(q.x*6.0,Time*1.75+q.y*0.8)).x*0.45+grain(vec2(q.x*19.0+9.0,Time*3.5+q.y*1.6)).z*0.35+grain(vec2(q.x*41.0,Time*5.0+q.y*2.6)).x*0.20;
   color=mix(color,white,falls*smoothstep(0.36,0.95,threads)*smoothstep(0.0,0.75,down)*(0.30+0.45*down));
  }
  // Foam: small bubbles close together, each with its own bright edge.

@@ -102,7 +102,7 @@ Met met(vec3 o,vec3 d) {
   float top=smoothstep(0.10,0.80,high);
   m.color=mix(vec3(0.036,0.027,0.020),mix(vec3(0.105,0.080,0.058),vec3(0.180,0.150,0.118),h.x),top)*(0.55+0.9*l.x);
   float lichen=smoothstep(0.57,0.64,fractal3(local*3.1+31.0).y+0.12*(h.y-0.5)+0.35*(noise3(local*0.6).x-0.62));
-  m.color=mix(m.color,vec3(0.21,0.24,0.18)*(0.6+0.6*h.y),lichen*0.6*smoothstep(0.35,0.75,high));
+  m.color=mix(m.color,vec3(0.21,0.24,0.18)*(0.6+0.6*h.y),lichen*0.4*smoothstep(0.35,0.75,high));
   float green=smoothstep(0.50,0.70,fractal3(p*0.7).x+0.22*n.y+0.12*Moss-0.012*max(p.y,0.0)*4.0);
   m.color=mix(m.color,vec3(0.044,0.062,0.017)*(0.2+0.8*h.x+0.8*l.y),green*0.75*smoothstep(0.38,0.56,l.x+0.15*green));
   n=bump(n,way,0.16);
@@ -211,9 +211,9 @@ Met met(vec3 o,vec3 d) {
   n=bump(n,slope(vec3(on.x*2.0,on.y*6.0,seed.z),3.0),0.06);
   m.gloss=0.15+0.4*wet; m.rough=0.35;
  } else if(s>14.5) { // The bells of a foxglove: on.x round them, their lower lip at three quarters, on.y out to it.
-  bool white=seed.y>0.80; float low=1.0-smoothstep(0.10,0.27,abs(on.x-0.75));
+  float own=seed.y+1.0; bool white=own>0.80; float low=1.0-smoothstep(0.10,0.27,abs(on.x-0.75));
   vec2 h=fractal3(vec3(on*vec2(5,4),seed.z*31.0));
-  vec3 deep=white?vec3(0.66,0.63,0.55):mix(vec3(0.35,0.080,0.225),vec3(0.50,0.165,0.36),seed.y);
+  vec3 deep=white?vec3(0.66,0.63,0.55):mix(vec3(0.35,0.080,0.225),vec3(0.50,0.165,0.36),own);
   m.color=mix(deep,mix(deep,vec3(0.74,0.66,0.66),0.40),low*0.6)*(0.72+0.5*h.x)*(0.80+0.25*smoothstep(0.2,0.9,on.y));
   m.color=mix(m.color,vec3(0.52,0.55,0.34),0.5*(1.0-smoothstep(0.0,0.22,on.y)));
   if(behind) { // Within: pale, with dark spots ringed with white along the lower side.

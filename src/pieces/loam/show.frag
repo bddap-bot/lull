@@ -22,7 +22,7 @@ uniform vec3 SunlightA;
 uniform vec3 AboveA;
 uniform vec2 AirA;
 uniform vec3 Passed; // How far; how much of the picture before is gone; and how it goes: 0 all at once,
- // 1 each thing of the next in its own moment and mushrooms in the darkest, 2 each mushroom that comes up in its own time.
+ // 1 each thing of the next in its own moment and what stands in the darkest, 2 each mushroom that comes up in its own time.
 uniform sampler2D SkyA;
 uniform highp sampler2D LitA;
 uniform sampler2D StreamA;

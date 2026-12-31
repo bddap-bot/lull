@@ -421,6 +421,9 @@ pub struct Thing {
     /// starts to come up.
     pub rises: Option<(usize, f32)>,
 }
+/// The second seed of a plant, and of the snow on a mushroom, by which `order.frag` knows it: below zero,
+/// also with a number under 1 of its own added.
+const PLANT: f32 = -1.;
 /// How much of the passage a mushroom takes to come up.
 pub const RISING: f32 = 0.22;
 
@@ -789,7 +792,7 @@ impl Scatter<'_> {
                     scale * grown,
                     [
                         fern_old[season] * (0.6 + 0.6 * chance(k, 4)),
-                        0.,
+                        PLANT,
                         chance(k, 5),
                     ],
                 );
@@ -822,7 +825,11 @@ impl Scatter<'_> {
                     // Their bells hang toward the light, which is about where the eye is.
                     Quat::from_rotation_y((chance(k, 0) - 0.5) * 1.1),
                     scale * [0.7, 0.92, 1., 1., 1.][spire],
-                    [[0.1, 0., 0., 0.1, 0.6][spire], chance(k, 1), chance(k, 2)],
+                    [
+                        [0.1, 0., 0., 0.1, 0.6][spire],
+                        PLANT + chance(k, 1),
+                        chance(k, 2),
+                    ],
                 );
             }
         }
@@ -855,7 +862,7 @@ impl Scatter<'_> {
                     at,
                     turned,
                     size * (0.75 + 0.5 * chance(k, 6)),
-                    [old * (0.7 + 0.5 * chance(k, 7)), 0., chance(k, 8)],
+                    [old * (0.7 + 0.5 * chance(k, 7)), PLANT, chance(k, 8)],
                 );
             }
         };
@@ -963,6 +970,15 @@ impl Scatter<'_> {
                 }
             }
         }
+        let mut laid = Vec::new();
+        for (which, slot, grown, middle, normal, rises) in troops {
+            let first = self.things.len();
+            self.troop(which, slot, grown, middle, normal);
+            // Not every one finds room.
+            if let (Some(rises), true) = (rises, self.things.len() > first) {
+                laid.push((first..self.things.len(), slot, middle, rises));
+            }
+        }
         // Those that are heard to open do so about when they are heard, as near there as there are any.
         let began = self.now.stop as f64 * STAY;
         let mut heard = Vec::new();
@@ -971,22 +987,20 @@ impl Scatter<'_> {
                 continue;
             }
             let off = |middle: Vec3| (middle.x / edge(-middle.z) - event.across).abs();
-            let nearest = (0..troops.len())
-                .filter(|i| troops[*i].5.is_some() && !heard.contains(i))
-                .min_by(|a, b| off(troops[*a].3).total_cmp(&off(troops[*b].3)));
+            let nearest = (0..laid.len())
+                .filter(|i| !heard.contains(i))
+                .min_by(|a, b| off(laid[*a].2).total_cmp(&off(laid[*b].2)));
             if let Some(i) = nearest {
-                troops[i].5 = Some(((event.at - began) / PASSAGE) as f32);
+                laid[i].3 = ((event.at - began) / PASSAGE) as f32;
                 heard.push(i);
             }
         }
         let mut known = 0;
-        for (which, slot, grown, middle, normal, rises) in troops {
-            let first = self.things.len();
-            self.troop(which, slot, grown, middle, normal);
-            for (i, thing) in self.things[first..].iter_mut().enumerate() {
+        for (troop, slot, _, rises) in laid {
+            for (i, thing) in self.things[troop].iter_mut().enumerate() {
+                known += 1;
                 let own = slot * 64 + i as u64;
-                known += rises.is_some() as usize;
-                thing.rises = rises.map(|at| (known, at + 0.07 * chance(own, 62)));
+                thing.rises = Some((known, rises + 0.07 * chance(own, 62)));
             }
         }
     }
@@ -1036,7 +1050,7 @@ impl Scatter<'_> {
                     let which = (on.shape - l.fungi) / (AGES * ALIKE);
                     if let Some(at) = wintry().position(|w| w == which) {
                         // Told by this from what lies on the ground.
-                        on.seed[1] = -1.;
+                        on.seed[1] = PLANT;
                         on.shape = l.fungi_snow
                             + at * AGES * ALIKE
                             + (on.shape - l.fungi) % (AGES * ALIKE);
@@ -1113,7 +1127,9 @@ impl Scatter<'_> {
                 self.put(shape, at, turned, scale, seed);
             } else {
                 let (x, away) = (middle.x + far * turn.cos(), -middle.z + far * turn.sin());
-                if !Self::dry(x, away) || self.library.rooted.contains(&patch(x, away)) {
+                // One right before the lens would be no more than a large ball.
+                let looms = away < 10. && kind.wide * scale > 0.45;
+                if looms || !Self::dry(x, away) || self.library.rooted.contains(&patch(x, away)) {
                     continue;
                 }
                 let at = vec3(x, height(x, away), -away);

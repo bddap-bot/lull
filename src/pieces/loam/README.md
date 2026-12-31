@@ -69,9 +69,9 @@ now and then while it is warm (`flutter.rs`) are drawn under the same sun, lens 
 together a band at a time in the last seconds of a stop. Before it, the same ground is developed for
 fewer turns without the mushrooms that are new there, if there is time. At the jump the sun runs
 over the floor and it grows dark, with fireflies about in summer. From dusk until dawn the old picture
-gives way to that ground, each leaf and plant in its own moment, and the creek turns into its new
-run. The mushrooms that stood there go, and those that stay turn a stop older, all at once in the
-darkest moment, for one seen through another would give the change away. New ones come up in the
+gives way to that ground, each leaf in its own moment, and the creek turns into its new
+run. The mushrooms and plants that stood there go, and those that stay turn a stop older, all at once
+in the darkest moment, for one seen through another would give the change away. New ones come up in the
 dawn: each is cut out of the finished picture and drawn taller every frame until it stands where it
 was developed (`rise.rs`), where the finished picture then takes over (`order.frag` has where and
 when).
