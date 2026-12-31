@@ -198,7 +198,7 @@ function instrument(variant, epoch) {
   const getContext = HTMLCanvasElement.prototype.getContext;
   const bindFramebuffer = WebGLRenderingContext.prototype.bindFramebuffer;
   WebGLRenderingContext.prototype.bindFramebuffer = function (target, next) {
-    framebuffer = next;
+    framebuffer = next ?? null; // Macroquad names the screen by leaving it out.
     return bindFramebuffer.call(this, target, next);
   };
   HTMLCanvasElement.prototype.getContext = function (...args) {

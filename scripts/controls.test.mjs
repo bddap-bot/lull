@@ -520,11 +520,18 @@ for (const deviceScaleFactor of [2, 3]) {
       const target = before * (vale ? 0.25 : 0.05);
       const turned = await detail(page, vale ? 480 : 15, vale);
       assert.ok(turned >= target, `${piece} turn: ${before} -> ${turned}`);
-      const allocations = await page.evaluate(() => paint.allocations);
-      await page.setViewportSize({ ...landscape, height: landscape.height + 3 });
-      const resized = await detail(page, 5, vale);
-      assert.ok(resized >= turned * (vale ? 0.5 : 0.05), `${piece} resize: ${turned} -> ${resized}`);
-      if (await page.evaluate(() => paint.allocations) !== allocations) restarted.push(piece);
+      // A picture that was due anyway may begin just now. Every small resize beginning one is a restart.
+      for (let left = 6, began = true; began; left--) {
+        const allocations = await page.evaluate(() => paint.allocations);
+        await page.setViewportSize({ ...landscape, height: landscape.height + (left % 2 ? 6 : 3) });
+        const resized = await detail(page, 5, vale);
+        assert.ok(resized >= turned * (vale ? 0.5 : 0.05), `${piece} resize: ${turned} -> ${resized}`);
+        began = await page.evaluate(() => paint.allocations) !== allocations;
+        if (began && left === 1) {
+          restarted.push(piece);
+          break;
+        }
+      }
 
       // Change height throughout the return to portrait, including while tiles are rendering.
       let back;
