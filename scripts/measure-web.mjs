@@ -185,12 +185,15 @@ function instrument(variant, epoch) {
   const nextFrame = window.requestAnimationFrame.bind(window);
   window.requestAnimationFrame = (draw) =>
     nextFrame((now) => {
-      if (last !== undefined) intervals.push(now - last);
-      last = now;
+      drew = false;
       const began = performance.now();
       draw(now);
-      if (drew) globalThis.lullFirstFrame ??= performance.now();
       closeQuery();
+      // The page also looks at gamepads once a frame.
+      if (!drew) return;
+      globalThis.lullFirstFrame ??= performance.now();
+      if (last !== undefined) intervals.push(now - last);
+      last = now;
       work.push(performance.now() - began);
       if (variant) collect();
     });

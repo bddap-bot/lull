@@ -348,15 +348,46 @@ pub struct Plate {
     pub draft: bool,
 }
 
+/// The canvases of a plate.
+pub struct Blank {
+    pub size: (u32, u32),
+    layers: [Canvas; LAYERS],
+    order: Canvas,
+}
+impl Blank {
+    pub fn new(size: (u32, u32)) -> Self {
+        Self {
+            size,
+            layers: canvases(size),
+            order: Canvas::of_light(size),
+        }
+    }
+}
+impl From<Plate> for Blank {
+    fn from(plate: Plate) -> Self {
+        let Plate {
+            size,
+            layers,
+            order,
+            ..
+        } = plate;
+        Self {
+            size,
+            layers,
+            order,
+        }
+    }
+}
+
 /// A plate as it is made from the sums, some of it each frame.
 pub struct Finishing {
     pub plate: Plate,
     band: u32,
     bands: u32,
 }
-const BANDS: u32 = 12;
+const BANDS: u32 = 24;
 /// The order is worked out by many rays through each pixel, so less of it at a time.
-const ORDER_BANDS: u32 = 60;
+const ORDER_BANDS: u32 = 180;
 const FILTERED: u32 = BANDS * WORK.len() as u32;
 /// Which layer is smoothed, in which pass of how many.
 const WORK: [(usize, usize, usize); 10] = [
@@ -374,34 +405,27 @@ const WORK: [(usize, usize, usize); 10] = [
 ];
 
 impl Finishing {
-    /// On the canvases of a plate that is no longer needed, if there is one.
     pub fn new(
         stop: u64,
         light: Light,
-        size: (u32, u32),
         (cells, cuts): (Vec<f32>, Vec<Cut>),
-        spare: Option<Plate>,
+        on: Blank,
         draft: bool,
     ) -> Self {
-        let plate = match spare.filter(|spare| spare.size == size) {
-            Some(spare) => Plate {
-                stop,
-                light,
-                cells,
-                cuts,
-                draft,
-                ..spare
-            },
-            None => Plate {
-                stop,
-                light,
-                size,
-                layers: canvases(size),
-                order: Canvas::of_light(size),
-                cells,
-                cuts,
-                draft,
-            },
+        let Blank {
+            size,
+            layers,
+            order,
+        } = on;
+        let plate = Plate {
+            stop,
+            light,
+            size,
+            layers,
+            order,
+            cells,
+            cuts,
+            draft,
         };
         let bands = FILTERED + if draft { 0 } else { ORDER_BANDS };
         Self {
@@ -409,6 +433,10 @@ impl Finishing {
             band: 0,
             bands,
         }
+    }
+    /// Whether it has come to the order, of which a strip takes far longer.
+    pub fn ordering(&self) -> bool {
+        self.band >= FILTERED
     }
     /// Makes one band more, and tells whether that was the last. `before` is the picture it will
     /// take the place of.
@@ -423,14 +451,26 @@ impl Finishing {
         } else {
             let to = &self.plate.order;
             to.begin(None);
-            to.strip(band, ORDER_BANDS);
             let bare = room.bare_of == Some(self.plate.stop);
-            let told = tools.uniforms(to.size, 0, bare as usize, false, &self.plate.light);
+            let told =
+                |near| tools.uniforms(to.size, near, bare as usize, false, &self.plate.light);
             let mut seen = tools.textures;
             if let Some(before) = before.filter(|before| before.size == to.size && !before.draft) {
                 seen[4] = before.order.texture;
             }
-            tools.order.draw(&tools.square, &seen, &told, 1);
+            to.strip(band, ORDER_BANDS);
+            tools.order.draw(&tools.square, &seen, &told(0), 1);
+            // Close to a new mushroom each pixel looks for it all round, which takes eight times as long.
+            let h = to.size.1;
+            let (low, high) = (h * band / ORDER_BANDS, h * (band + 1) / ORDER_BANDS);
+            for [left, bottom, right, top] in self.plate.cuts.iter().map(|cut| cut.pixels(to.size))
+            {
+                let (bottom, top) = (bottom.max(low), top.min(high));
+                if bottom < top && left < right {
+                    to.within(left, bottom, right - left, top - bottom);
+                    tools.order.draw(&tools.square, &seen, &told(1), 1);
+                }
+            }
             gpu::end();
         }
         self.band += 1;

@@ -372,6 +372,8 @@ impl Air {
                 _ => 1.,
             };
             let moments = if landed { STILL } else { MOMENTS };
+            let lies = smoothstep(-0.4, 0.4, (now - leaf.event.at) as f32);
+            let sky = 1. - lies * if leaf.adrift.is_some() { 0.35 } else { 0.45 };
             for moment in 0..moments {
                 let t = now - shutter * moment as f64 / moments as f64;
                 let (at, turned) = leaf.at(if landed { now } else { t });
@@ -382,14 +384,7 @@ impl Air {
                     &common,
                     &placed.to_cols_array(),
                     &[leaf.seed[0], leaf.seed[2], jitter[0], jitter[1]],
-                    &[
-                        left / moments as f32,
-                        if landed && leaf.adrift.is_none() {
-                            0.55
-                        } else {
-                            1.
-                        },
-                    ],
+                    &[left / moments as f32, sky],
                 ]);
                 self.leaf
                     .draw(&self.shapes[leaf.shape], &[lit, dapples, grain], &told, 1);

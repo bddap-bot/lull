@@ -50,6 +50,20 @@ impl Cut {
             moving,
         }
     }
+    /// The pixels it may be seen on: left, bottom, right and top.
+    pub fn pixels(&self, (w, h): (u32, u32)) -> [u32; 4] {
+        let [left, bottom, right, top] = self.rect;
+        // The rays at the edge of the lens and of a pixel go somewhat further.
+        let on = |at: f32, side: u32, more: f32| {
+            (at * side as f32 + more).clamp(0., side as f32).round() as u32
+        };
+        [
+            on(left, w, -4.),
+            on(bottom, h, -4.),
+            on(right, w, 4.),
+            on(top, h, 4.),
+        ]
+    }
 }
 
 pub struct Rise {

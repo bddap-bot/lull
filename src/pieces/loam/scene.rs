@@ -8,7 +8,8 @@ use lull::loam_state::{chance, events, snow, Happening, PASSAGE, STAY, STOPS};
 use lull::noise::{fractal, mix};
 use lull::rest;
 use macroquad::prelude::{vec3, Mat4, Quat, Vec3};
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::f32::consts::{PI, TAU};
 use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -22,7 +23,7 @@ pub struct Texels {
     pub faces: Vec<f32>,
 }
 /// Rows of both, so that neither has to move as it grows, which would take twice its room.
-const ROWS: [usize; 2] = [880, 3144];
+const ROWS: [usize; 2] = [862, 3091];
 pub struct Store {
     texels: Texels,
     shapes: Vec<Kept>,
@@ -157,6 +158,8 @@ pub struct Library {
     pub water: usize,
     land: usize,
     fixed: Vec<usize>,
+    /// Where the roots of the great tree come out of the ground, by `patch`.
+    rooted: HashSet<(i32, i32)>,
     rocks: Range<usize>,
     /// Of each tree, from flat to curled.
     leaves: Range<usize>,
@@ -183,6 +186,9 @@ pub struct Library {
     rock_tops: Vec<Vec<(Vec3, Vec3)>>,
     /// Of each kind, its ages, and of each age so many.
     fungi: usize,
+}
+fn patch(x: f32, away: f32) -> (i32, i32) {
+    ((x * 4.).floor() as i32, (away * 4.).floor() as i32)
 }
 /// Where foxgloves stand, and how large.
 const FOXGLOVES: [(f32, f32, f32); 6] = [
@@ -250,13 +256,28 @@ impl Library {
         let water = making.many(1, |_| ground::water()).await.start;
         let land = making.many(1, |_| ground::land()).await.start;
         let mut fixed = Vec::new();
+        let rooted = RefCell::new(HashSet::new());
+        let root = |shape: Shape| {
+            rooted.borrow_mut().extend(
+                (shape.points.iter())
+                    .filter(|p| (0.08..1.5).contains(&(p.at.y - height(p.at.x, -p.at.z))))
+                    .map(|p| patch(p.at.x, -p.at.z)),
+            );
+            shape
+        };
         for (i, (x, away, radius, roots, fine)) in TRUNKS.into_iter().enumerate() {
             let foot = vec3(x, height(x, away), -away);
             let seed = i as f32 * 1.37 + 0.4;
             fixed.extend(
                 making
                     .many(1, |_| {
-                        ground::trunk(radius, 46., roots, seed, fine).moved(|p| p + foot)
+                        let trunk =
+                            ground::trunk(radius, 46., roots, seed, fine).moved(|p| p + foot);
+                        if i == 0 {
+                            root(trunk)
+                        } else {
+                            trunk
+                        }
                     })
                     .await,
             );
@@ -267,25 +288,25 @@ impl Library {
                 .many(7, |i| {
                     let turn = 2.2 + i as f32 * 0.62 + 0.3 * chance(i, 5);
                     let from = vec3(x + turn.cos() * radius, 0., -away - turn.sin() * radius);
-                    ground::root(
+                    root(ground::root(
                         from,
                         turn,
                         4.5 + 3.5 * chance(i, 6),
                         0.42 + 0.25 * chance(i, 7),
                         i as f32,
-                    )
+                    ))
                 })
                 .await,
         );
         let log = ground::log();
         fixed.extend(making.many(1, |_| log.clone()).await);
-        let log_snow = making.many(1, |_| log.snowed(0.62)).await.start;
+        let log_snow = making.many(1, |_| log.snowed(0.62, 0.27)).await.start;
         let shapes = ground::rocks();
         let rocks = making
             .many(shapes.len(), |i| shapes[i as usize].clone())
             .await;
         let rock_snow = making
-            .many(shapes.len(), |i| shapes[i as usize].snowed(0.42))
+            .many(shapes.len(), |i| shapes[i as usize].snowed(0.34, 0.60))
             .await;
         let tops = |shape: &Shape| {
             let around = |p: Vec3| (p.x.hypot(p.z)).min(1.);
@@ -301,6 +322,7 @@ impl Library {
             water,
             land,
             fixed,
+            rooted: rooted.take(),
             rocks,
             leaves: making
                 .many(TREES.len() * CURLS, |i| {
@@ -352,7 +374,7 @@ impl Library {
             fungi_snow: making
                 .many(wintry().count() * AGES * ALIKE, |i| {
                     let which = wintry().nth(i as usize / (AGES * ALIKE)).unwrap();
-                    grown(which * AGES * ALIKE + i as usize % (AGES * ALIKE)).snowed(0.09)
+                    grown(which * AGES * ALIKE + i as usize % (AGES * ALIKE)).snowed(0.07, 0.45)
                 })
                 .await
                 .start,
@@ -811,12 +833,13 @@ impl Scatter<'_> {
                         far: f32,
                         old: f32,
                         size: f32| {
+            let snowed = snow(season as f32 / STOPS as f32) > 0.5;
             for k in slots {
                 let bed = k / 26;
                 let (bx, ba) = Self::spot(bed + 700_000, 6.5, far);
                 let (turn, r) = (chance(k, 1) * TAU, chance(k, 2).sqrt() * wide);
                 let (x, away) = (bx + turn.cos() * r, ba + turn.sin() * r);
-                let hides = away < 9. && wide > 2.5
+                let hides = away < 9. && (wide > 2.5 || snowed)
                     || away < 13.
                         && size * wide < 1.9
                         && (x - course(away)).abs() < breadth(away) + 0.9;
@@ -982,14 +1005,31 @@ impl Scatter<'_> {
             seed: [0.5; 3],
             rises: None,
         };
-        let up = mix(-0.40, 0.46, deep);
+        let up = mix(-0.40, 0.26, deep);
         if deep > 0.5 {
+            // An edge that only just comes through it would be a scratch on it.
+            self.things.retain(|thing| {
+                let small = [&l.leaves, &l.litter, &l.crumbs, &l.moss, &l.twigs];
+                let at = thing.placed.w_axis;
+                let (x, away) = (at.x, -at.z);
+                // The snow draws back from the creek and from trunks.
+                let bare = (x - course(away)).abs() < breadth(away) + 0.4
+                    || (TRUNKS.iter()).any(|(tx, ta, r, ..)| (x - tx).hypot(away - ta) < 2.4 * r);
+                if bare || !small.iter().any(|shapes| shapes.contains(&thing.shape)) {
+                    return true;
+                }
+                let corners = l.shapes[thing.shape].bounds.corners();
+                let tops = corners.map(|corner| thing.placed.transform_point3(corner).y);
+                tops.into_iter().fold(f32::MIN, f32::max) > l.lies(x, away) + up + 0.12
+            });
             self.things.push(flat(l.log_snow, 0.));
             for i in 0..self.things.len() {
                 let mut on = self.things[i];
                 if l.rocks.contains(&on.shape) {
                     if on.placed.w_axis.y > level(-on.placed.w_axis.z) + 0.05 {
                         on.shape += l.rock_snow.start - l.rocks.start;
+                        // The bird has not been up there.
+                        on.seed[0] = 0.5;
                         self.things.push(on);
                     }
                 } else if on.shape >= l.fungi {
@@ -1005,7 +1045,7 @@ impl Scatter<'_> {
                 }
             }
             // A few leaves that held on until now.
-            for k in 0..70 {
+            for k in 0..110 {
                 let k = self.now.stop.wrapping_mul(1000) + k;
                 let (x, away) = Self::spot(k, 6., 34.);
                 if (x - course(away)).abs() < breadth(away) + 0.5 || on_log(x, away).is_some() {
@@ -1021,7 +1061,11 @@ impl Scatter<'_> {
                 self.put(shape, at, turned, 1., [chance(k, 6), 0.35, chance(k, 7)]);
             }
         }
-        self.things.push(flat(l.drift, up));
+        // Each time another bird has walked over it.
+        self.things.push(Thing {
+            seed: [chance(self.now.stop, 65), 0.5, 0.5],
+            ..flat(l.drift, up)
+        });
     }
 
     /// Whether there is room for one more there, among its own closer than among others.
@@ -1069,7 +1113,7 @@ impl Scatter<'_> {
                 self.put(shape, at, turned, scale, seed);
             } else {
                 let (x, away) = (middle.x + far * turn.cos(), -middle.z + far * turn.sin());
-                if !Self::dry(x, away) {
+                if !Self::dry(x, away) || self.library.rooted.contains(&patch(x, away)) {
                     continue;
                 }
                 let at = vec3(x, height(x, away), -away);
@@ -1340,7 +1384,11 @@ pub mod tests {
         for (texels, rows) in [&texels.nodes, &texels.faces].into_iter().zip(ROWS) {
             assert!(texels.iter().all(|x| x.is_finite()));
             let most = rows * ACROSS * 4;
-            assert!(texels.len() <= most && texels.len() * 100 > most * 99);
+            assert!(
+                texels.len() <= most && texels.len() * 100 > most * 99,
+                "{} of {most}",
+                texels.len()
+            );
         }
         // As many as any card has.
         assert!(ROWS.iter().all(|rows| *rows <= 4096));

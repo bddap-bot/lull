@@ -20,7 +20,7 @@ use lull::loam_state::{gust, Year, PASSAGE};
 use lull::noise::{mix, smoothstep};
 use macroquad::miniquad::*;
 use macroquad::prelude::{get_frame_time, screen_dpi_scale};
-use plate::{Darkroom, Develop, Finishing, Plate};
+use plate::{Blank, Darkroom, Develop, Finishing, Plate};
 use rise::{Cut, Rise, SOFT};
 use scene::{Library, Moving, Texels, Told, ACROSS, MOST};
 use shape::Stuff;
@@ -49,16 +49,21 @@ const PATIENCE: f32 = 20.;
 const AGAIN: u32 = 48;
 const LEAST: u32 = 6;
 const LATE: f32 = 40.;
-/// Seconds a card has for the first picture, which is a draft of so many turns if the size of the
-/// screen would take longer, and for each after it.
+/// Seconds before a jump after which a draft stays until then.
+const DRAFTED: f64 = 75.;
+/// Seconds a card has for the first picture, which is a draft if it cannot be all done by then. It
+/// has so many turns at least, and is smaller than the screen if even those would take longer. Then
+/// the same for each after it.
 const DRAFT: (f32, u32) = (8., 3);
-const LASTING: (f32, u32) = (70., LEAST);
+const LASTING: (f32, u32) = (110., 12);
+/// The same for a slow card, whose pictures would be too small otherwise.
+const LASTING_SLOW: (f32, u32) = (70., LEAST);
 /// Seconds after which it is told how much of the first picture is made.
 const TOLD: f32 = 3.;
 /// Turns after which more would not show.
 const ENOUGH: u32 = 160;
 /// Seconds before a jump by which the next picture has to be put together.
-const READY: f64 = 7.;
+const READY: f64 = 11.;
 /// Turns of the ground without its new mushrooms, which is seen from dusk until the dawn.
 const GROUND: u32 = 48;
 /// So few will do for it once it has taken this many seconds.
@@ -74,11 +79,14 @@ const SETTLED: f32 = 0.4;
 /// Seconds between two frames that tell of a page nobody looked at.
 const UNSEEN: f32 = 60.;
 /// How far a passage has got when dusk begins, when it is night, and when dawn begins and is over.
-const NIGHT: [f32; 4] = [0., 0.21, 0.46, 0.88];
+const NIGHT: [f32; 4] = [0., 0.21, 0.46, 0.82];
 /// When the first leaf of the next stop's ground takes its place, and by when the last has.
 const TURNS: [f32; 2] = [0.10, NIGHT[2]];
+/// While the darkest cloud passes, in which the old mushrooms go and those that stayed are seen as
+/// they are now.
+const CLOUD: [f32; 4] = [0.26, 0.31, 0.35, 0.41];
 /// What share of that time one leaf or stone takes.
-const TURNING: f32 = 0.12;
+const TURNING: f32 = 0.5;
 /// When the shadows of what comes up begin to lie round it, and when they are all there.
 const SHADED: [f32; 2] = [0.62, 0.95];
 /// How much of a frame may go into what is not yet seen, and on a slow card.
@@ -336,7 +344,11 @@ impl Pace {
         };
         // Short frames keep little of a slow card busy.
         let long = if self.slow() { 0.12 } else { 0.05 };
-        self.spend = (self.given * (long / dt).clamp(0.6, 1.6)).clamp(1_000., MOST_SPENT);
+        // What a frame was given shows only some frames later, so it goes by all of them.
+        let aim = if dt < 0.035 { f32::MAX } else { rate * long };
+        self.spend = aim
+            .clamp(self.given * 0.6, self.given * 1.3)
+            .clamp(1_000., MOST_SPENT);
         self.spend
     }
     /// While the creek runs: a share of each frame, and less as soon as frames come late. Late frames
@@ -373,6 +385,11 @@ struct Tools {
 
 const SHOWN: usize = VIEW_FLOATS + LIGHT_FLOATS + 15;
 const PASSED: usize = SHOWN + 14;
+
+/// Strips of a layer smoothed in a frame: two seconds in all if there are sixty in one.
+fn bands(dt: f32) -> u32 {
+    ((dt * 120.).round() as u32).clamp(1, 2)
+}
 
 /// What shows the picture, and the mist before there is one.
 struct Front {
@@ -433,7 +450,13 @@ uniform highp sampler2D Grain;
             ("Passed", UniformType::Float3),
         ]);
         let pass = shown(
-            &format!("#define PASSING\nconst float SOFT={SOFT:?},TURNING={TURNING:?};\n"),
+            &{
+                let [begins, over] =
+                    [CLOUD[1], CLOUD[2]].map(|at| (at - TURNS[0]) / (TURNS[1] - TURNS[0]));
+                format!(
+                    "#define PASSING\nconst float SOFT={SOFT:?},TURNING={TURNING:?};\nconst vec2 DARKEST=vec2({begins:?},{over:?});\n"
+                )
+            },
             &told,
             &[
                 "Sky", "Lit", "Stream", "Dapples", "Grain", "Flying", "SkyA", "LitA", "StreamA",
@@ -649,8 +672,8 @@ pub struct Loam {
     ready: Option<Plate>,
     shown: Option<Plate>,
     passing: Option<Passing>,
-    /// One whose stop has passed, for its canvases.
-    spare: Option<Plate>,
+    /// Canvases for the next picture, taken over from one whose stop has passed if there is one.
+    spare: Option<Blank>,
     /// The creek on each of the two plates.
     waters: Vec<Canvas>,
     pace: Pace,
@@ -733,14 +756,13 @@ impl Loam {
         (shown.stop <= year.stop).then(|| year.stop.max(shown.stop + 1))
     }
 
-    /// Whether the jump is so near that a picture of the present stop in another size would hardly be
-    /// seen.
+    /// Whether the jump is so near that another picture of the present stop would hardly be seen, or,
+    /// where a draft shows, leave no time for the next.
     fn passes_over(&self, year: &Year) -> bool {
-        let ahead = self
-            .shown
-            .as_ref()
-            .is_some_and(|shown| shown.stop > year.stop);
-        year.until < LATE as f64 && !ahead
+        let shown = self.shown.as_ref();
+        let ahead = shown.is_some_and(|shown| shown.stop > year.stop);
+        let draft = shown.is_some_and(|shown| shown.draft);
+        year.until < if draft { DRAFTED } else { LATE as f64 } && !ahead
     }
 
     /// Takes up a new size once the screen has kept it for a moment, as a window that is being
@@ -761,14 +783,8 @@ impl Loam {
         let time = match self.shown {
             None => (DRAFT, 1.),
             // A slow card is seldom left as much as it may take.
-            Some(_) => (
-                LASTING,
-                if self.pace.slow() {
-                    0.7 * SLOW_SHARE
-                } else {
-                    SHARE
-                },
-            ),
+            Some(_) if self.pace.slow() => (LASTING_SLOW, 0.7 * SLOW_SHARE),
+            Some(_) => (LASTING, SHARE),
         };
         let most = self.pace.fits(time.0, time.1).unwrap_or(f32::MAX);
         let less = (most.max(40_000.) / (w * h) as f32).sqrt();
@@ -926,8 +942,11 @@ impl Loam {
                     self.pace.given = room.work(&tools.develop, &making.light, spend, enough);
                     return;
                 }
-                if needed && !room.bare_band(&tools.develop, *band) {
+                let mut next = || {
                     *band += 1;
+                    room.bare_band(&tools.develop, *band - 1)
+                };
+                if needed && !(0..bands(dt)).any(|_| next()) {
                     return;
                 }
                 room.clear(false);
@@ -943,10 +962,15 @@ impl Loam {
                 making.spent += dt.min(0.5);
                 let left = year.until - READY;
                 let coming = making.stop > year.stop;
-                let draft = first && self.pace.known().is_some() && size != self.full;
+                let done_by_then = self.pace.fits((DRAFT.0, FIRST), 1.);
+                let draft =
+                    first && done_by_then.is_some_and(|most| most < (size.0 * size.1) as f32);
                 let enough = if first {
                     if draft {
-                        DRAFT.1
+                        match making.spent > DRAFT.0 {
+                            true => room.turns.clamp(DRAFT.1, FIRST),
+                            false => FIRST,
+                        }
                     } else if making.spent > PATIENCE {
                         room.turns.clamp(FEWEST, FIRST)
                     } else if making.spent > SOON {
@@ -968,32 +992,41 @@ impl Loam {
                 };
                 self.pace.given = room.work(&tools.develop, &making.light, spend, enough);
                 if first {
-                    let turns = if draft { DRAFT.1 } else { FIRST };
-                    let mut done = room.turns as f32 / turns as f32;
-                    if !draft {
-                        done = done.max(making.spent / PATIENCE);
-                    }
+                    let time = if draft { DRAFT.0 } else { PATIENCE };
+                    let least = room.turns as f32 / DRAFT.1 as f32;
+                    let done = (making.spent / time)
+                        .min(least)
+                        .max(room.turns as f32 / FIRST as f32);
                     self.made = self.made.max(0.55 + 0.4 * done.min(1.));
                 }
                 // One for a jump goes on until shortly before it.
                 (room.whole(enough) && (first || !coming || left <= 0.)).then(|| {
                     let moving = std::mem::take(moving).into_iter();
+                    let spare = self.spare.take().filter(|spare| spare.size == size);
+                    let on = spare.unwrap_or_else(|| Blank::new(size));
+                    if first && size == self.full {
+                        // To make them takes longer than a frame, which the mist hides.
+                        self.spare = Some(Blank::new(size));
+                    }
                     Stage::Finishing(Box::new(Finishing::new(
                         making.stop,
                         making.light,
-                        size,
                         (
                             std::mem::take(cells),
                             moving.map(|moving| Cut::new(moving, size)).collect(),
                         ),
-                        self.spare.take(),
+                        on,
                         draft,
                     )))
                 })
             }
             Stage::Finishing(finishing) => {
                 let room = self.room.as_ref().unwrap();
-                let bands = if first { 6 } else { 1 };
+                let bands = match first {
+                    true => 12,
+                    false if finishing.ordering() => 1,
+                    false => bands(dt),
+                };
                 if (0..bands).any(|_| finishing.band(room, &tools.develop, self.shown.as_ref())) {
                     let Some(Making {
                         stage: Stage::Finishing(finishing),
@@ -1088,7 +1121,7 @@ impl Loam {
             passing.passed += dt / if passing.year { PASSAGE as f32 } else { FADE };
         }
         if let Some(over) = self.passing.take_if(|passing| passing.passed >= 1.) {
-            self.spare = Some(over.from);
+            self.spare = Some(over.from.into());
             tools.stream.turn(shown, 1.);
         }
         let passing = self.passing.as_ref();
@@ -1099,9 +1132,10 @@ impl Loam {
             for (sway, by) in moment.sway.iter_mut().zip([68., 34., 34., -34.]) {
                 *sway += run * by;
             }
-            let [dusk, night, dawn, morning] = NIGHT;
-            let dark = smoothstep(dusk, night, *passed) * smoothstep(morning, dawn, *passed);
-            day = (-1.6 * dark).exp2();
+            let [dark, darker] = [NIGHT, CLOUD].map(|[from, full, ends, over]| {
+                smoothstep(from, full, *passed) * smoothstep(over, ends, *passed)
+            });
+            day = (-2.1 * dark - 1.8 * darker).exp2();
             if *passed > mix(NIGHT[1], NIGHT[2], 0.5) {
                 tools.stream.turn(shown, dt * 0.6);
             }
@@ -1270,6 +1304,8 @@ fn only_a_slow_card_gets_smaller_pictures() {
     let whole = 3840. * 2160.;
     let fits = |rate: f32, time, share| hurried_by(rate).fits(time, share).unwrap();
     assert!(fits(5e7, DRAFT, 1.) > whole && fits(5e7, LASTING, SHARE) > whole);
-    let phone = [fits(4e4, DRAFT, 1.), fits(4e4, LASTING, SLOW_SHARE)];
+    // What comes over a draft is no smaller.
+    assert!(fits(2e6, LASTING, SHARE) > fits(2e6, DRAFT, 1.));
+    let phone = [fits(4e4, DRAFT, 1.), fits(4e4, LASTING_SLOW, SLOW_SHARE)];
     assert!(phone[0] < phone[1] && phone[1] < 3e5, "{phone:?}");
 }

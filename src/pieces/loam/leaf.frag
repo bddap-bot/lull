@@ -5,7 +5,7 @@ uniform vec2 Size;
 uniform vec3 Eye;
 uniform vec4 Sway;
 uniform vec4 Seed;
-uniform vec2 Lies; // The share of a frame this moment is, and how much of the sky it has once it lies among others.
+uniform vec2 Lies; // The share of a frame this moment is, and how much of the sky it still has where it lies.
 uniform sampler2D Lit;
 void main() {
  // Each moment looks past another spot, so that where it goes in among others it has a soft edge.

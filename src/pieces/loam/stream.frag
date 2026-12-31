@@ -115,14 +115,14 @@ void main() {
  }
  // Foam: small bubbles close together, each with its own bright edge.
  float foam=texture2D(State,on).z*(1.0-falls);
- foam=1.25*max(0.0,foam-0.20);
+ foam=1.2*max(0.0,foam-0.27);
  if(foam>0.0) {
   vec2 p=vec2(At.x,-At.z);
   float t=fract(Time*1.3),u=fract(Time*1.3+0.5);
   float a=bubble(p-v*(t-0.5)/1.3,foam),b=bubble(p-v*(u-0.5)/1.3+3.1,foam);
   float cover=mix(b,a,1.0-abs(2.0*t-1.0));
   // Bubbles too small to be told apart are a paleness.
-  color=mix(color,white,mix(foam*0.30,cover*0.62,(1.0-smoothstep(8.5,14.0,far))));
+  color=mix(color,white,mix(foam*0.30,cover*0.45,(1.0-smoothstep(8.5,14.0,far))));
  }
  vec3 frozen=Above*vec3(0.50,0.55,0.58)*(0.75+0.5*grain(At.xz*3.0).x)+Sunlight*0.10*sun;
  color=mix(color,mix(frozen,image,share),ice*0.80);

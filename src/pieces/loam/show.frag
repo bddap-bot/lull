@@ -22,7 +22,7 @@ uniform vec3 SunlightA;
 uniform vec3 AboveA;
 uniform vec2 AirA;
 uniform vec3 Passed; // How far; how much of the picture before is gone; and how it goes: 0 all at once,
- // 1 each thing of the next in its own moment, 2 each mushroom that comes up in its own time.
+ // 1 each thing of the next in its own moment and mushrooms in the darkest, 2 each mushroom that comes up in its own time.
 uniform sampler2D SkyA;
 uniform highp sampler2D LitA;
 uniform sampler2D StreamA;
@@ -105,7 +105,7 @@ void main() {
   for(int k=0;k<5;k++) {
    vec2 by=k<4?vec2(mod(float(k),2.0)<0.5?-0.5:0.5,k<2?-0.5:0.5):vec2(0);
    float when=texture2D(Order,(floor(at*Size+by)+0.5)/Size).b*(1.0-TURNING);
-   gone+=0.2*smoothstep(when,when+TURNING,Passed.y);
+   gone+=0.2*(when>1.0-TURNING?smoothstep(DARKEST.x,DARKEST.y,Passed.y):smoothstep(when,when+TURNING,Passed.y));
   }
  }
  if(gone<1.0) {

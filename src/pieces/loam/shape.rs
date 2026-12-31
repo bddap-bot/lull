@@ -1,4 +1,5 @@
 //! Shapes made of triangles, and how to grow them.
+use lull::noise::noise;
 use macroquad::prelude::{vec3, Mat4, Vec3};
 use std::collections::HashMap;
 use std::f32::consts::TAU;
@@ -235,15 +236,18 @@ impl Shape {
         Self { points, faces }
     }
 
-    /// The snow that lies on this: its upward faces, raised by so much.
-    pub fn snowed(&self, thick: f32) -> Self {
-        let mut snow = self.cut(|point| point.normal.y - 0.27);
+    /// The snow that lies on this: the faces no steeper than that, raised by about so much.
+    pub fn snowed(&self, thick: f32, level: f32) -> Self {
+        let mut snow = self.cut(|point| point.normal.y - level);
         for (_, stuff) in &mut snow.faces {
             *stuff = Stuff::Snow.told();
         }
+        let wave = 0.9 / thick.sqrt();
         for point in &mut snow.points {
-            let flat = ((point.normal.y - 0.28) / 0.5).clamp(0., 1.);
-            point.at.y += thick * flat * (2. - flat) - 0.012;
+            let flat = ((point.normal.y - level - 0.01) / 0.5).clamp(0., 1.);
+            let (x, z) = (point.at.x * wave, point.at.z * wave);
+            let much = 0.75 + 0.5 * noise(x + 7., z);
+            point.at.y += thick * much * flat * (2. - flat) - 0.012;
         }
         snow.round();
         snow

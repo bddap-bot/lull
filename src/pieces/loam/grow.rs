@@ -388,7 +388,7 @@ pub fn frond(seed: u64, long: f32) -> Shape {
             let pinna = Shape::sheet(Stuff::Green, 2, 26, |u, w| {
                 // Lobes all along it.
                 let lobe = 0.45 + 0.55 * ((w * 13. * PI).sin().abs()).powf(0.6);
-                let wide = reach * 0.135 * (1. - w * 0.9) * lobe;
+                let wide = reach * 0.110 * (1. - w * 0.9) * lobe;
                 let out = right * side * w * reach + ahead * (0.30 * w + 0.10 * w * w) * reach;
                 at + out
                     + ahead * (u - 0.5) * 2. * wide * side
@@ -614,7 +614,7 @@ pub const SPIRES: [Spire; 5] = [
 
 /// One bell along z, its lower lip toward -y.
 fn bell(long: f32, wide: f32) -> Shape {
-    Shape::sheet(Stuff::Bell, 18, 11, |u, v| {
+    Shape::sheet(Stuff::Bell, 20, 12, |u, v| {
         let (sin, cos) = (u.fract() * TAU).sin_cos();
         let flare = smoothstep(0.80, 1., v);
         // Four lobes, of which the lowest stands out.
@@ -678,14 +678,14 @@ pub fn foxglove(seed: u64, spire: Spire) -> Shape {
             shape.add(&leaf(0.95 - 0.13 * i as f32, 50 + i), placed);
         }
     }
-    let bells = 29;
+    let bells = 18;
     for i in 0..bells {
         let up = i as f32 / (bells - 1) as f32;
         let from = at(0.37 + 0.615 * up);
         // All round the stalk, and then drawn to the side of the light.
         let round = (i as f32 * 2.399 + PI).rem_euclid(TAU) - PI;
-        let turned = Quat::from_rotation_y(round * 0.52 + 0.3 * (c(100 + i) - 0.5));
-        let size = 1. - 0.42 * up + 0.12 * (c(140 + i) - 0.5);
+        let turned = Quat::from_rotation_y(round * 0.68 + 0.3 * (c(100 + i) - 0.5));
+        let size = 1.08 - 0.44 * up + 0.12 * (c(140 + i) - 0.5);
         let (over, open) = match spire {
             Spire::Blooms(over, open) => (over, open),
             _ => (1.1, 1.1),
@@ -699,9 +699,9 @@ pub fn foxglove(seed: u64, spire: Spire) -> Shape {
             // What is left when a bell has dropped.
             (0.1, cup(0.055 * size, 0.10 * size))
         } else if grown > 0.35 {
-            let mut what = bell(0.50 * size * grown, 0.125 * size * (0.55 + 0.45 * grown));
+            let mut what = bell(0.56 * size * grown, 0.122 * size * (0.55 + 0.45 * grown));
             what.add(&cup(0.052 * size, 0.055 * size), Mat4::IDENTITY);
-            (0.42 + 0.35 * grown, what)
+            (0.50 + (0.42 + 0.14 * c(180 + i)) * grown, what)
         } else {
             (-0.2, cup(0.030 + 0.05 * grown, 0.05 + 0.12 * grown))
         };

@@ -1,6 +1,7 @@
 varying vec2 At;
 uniform highp sampler2D Before; // The same of the picture before.
 uniform float Layer; // Whether there is a picture of the ground without the new mushrooms.
+uniform float Turn;  // Whether this is close to a new mushroom.
 uniform vec4 Lens;
 uniform vec2 Size;
 uniform vec3 Right;
@@ -20,13 +21,12 @@ vec2 risen(vec2 at,vec2 off) {
 // Whether what the last ray met is part of a mushroom.
 bool fungal(float stuff) { return stuff==CAP||stuff==GILL||stuff==STEM||stuff==BRACKET||stuff==WART; }
 // That, and when what is here takes its place as the ground turns to that of this stop, in 0..1: each
-// leaf by itself, and what is wide in patches. A mushroom goes whole, and makes room for itself when
-// it has grown: its moment is its own at every stop, and kept below zero in the second channel, which
-// is zero for all else.
+// leaf by itself, and what is wide in patches. A mushroom is told by 2, for those all go at once in the
+// darkest moment, and by one below zero in the second channel, which is zero for all else.
 void main() {
  vec2 new_=risen(At,vec2(0)); float own=0.0,turns=0.5;
  if(new_.x>0.0) {
-  own=-max(fract(fetch(Tops,Things+Thing*4.0+3.0,TOP_ROWS).w),0.01);
+  own=-1.0;
   // The ground turns before that comes up, if it is ever seen.
   if(Layer>0.5) { Without=true; risen(At,vec2(0)); Without=false; }
  }
@@ -39,8 +39,8 @@ void main() {
   vec4 kept=fetch(Tops,Things+Thing*4.0+3.0,TOP_ROWS);
   // The snow on one goes with it.
   if(fungal(stuff)||(stuff==SNOW&&(kept.w>=1.0||kept.z<0.0))) {
-   turns=fract(kept.w);
-   if(new_.x==0.0) own=-max(turns,0.01);
+   turns=2.0;
+   if(new_.x==0.0) own=-1.0;
   }
  }
  // One of the stop before, and all that the lens spread it over.
@@ -50,12 +50,11 @@ void main() {
   float turn=float(k)*0.7853982,wide=k<8?1.5:5.0*Size.y/1080.0;
   was=texture2D(Before,(floor(At*Size+vec2(cos(turn),sin(turn))*wide)+0.5)/Size).g;
  }
- // Where a new one that turns by itself stands before it, that goes first.
- if(was<0.0&&(Layer>0.5||new_.x==0.0)) turns=-was;
+ if(was<0.0) turns=2.0;
  // All round what the lens and the pixel spread it over, too. The two go a quarter turn apart, or they
  // would undo each other past where it is sharp.
  float when=new_.x;
- for(int k=0;k<8;k++) if(when==0.0) {
+ if(Turn>0.5) for(int k=0;k<8;k++) if(when==0.0) {
   float turn=float(k)*0.7853982; vec2 off=vec2(cos(turn),sin(turn))*1.2;
   when=risen(At+off/Size,off).x;
  }

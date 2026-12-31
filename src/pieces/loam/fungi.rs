@@ -199,7 +199,7 @@ pub const KINDS: [Kind; 20] = [
         ..kind(
             Body::Cap,
             Home::Floor,
-            [0.36, 0.065, 0.075, 0.45],
+            [0.24, 0.029, 0.024, 0.08],
             [0.70, 0.66, 0.54],
             [0.70, 0.66, 0.60],
         )
@@ -385,9 +385,9 @@ pub const KINDS: [Kind; 20] = [
         wide: 0.42,
         long: 1.1,
         thick: 0.27,
-        together: (5, 12),
+        together: (4, 9),
         apart: 1.1,
-        common: 2.0,
+        common: 1.2,
         ..kind(
             Body::Cap,
             Home::Floor,
@@ -478,16 +478,16 @@ fn capped(kind: &Kind, old: f32, seed: u64) -> Shape {
     let high = if pointed {
         mix(1.35, 0.75, old)
     } else {
-        mix(1.05, 0.42, old)
+        mix(0.84, 0.36, old)
     } * (1. + 0.25 * c(1));
     // Low and thin at its margin once it is open.
     let power = if pointed { 1.25 } else { mix(0.95, 1.7, old) };
     let dip = if pointed {
         0.
     } else {
-        0.40 * (c(2) + 0.1).max(0.) * smoothstep(0.4, 1., old)
+        0.25 * (c(2) + 0.1).max(0.) * smoothstep(0.4, 1., old)
     };
-    let long = kind.long * mix(0.75, 1.25, old) * (1. + 0.35 * c(3)) / mix(0.8, 1.05, old);
+    let long = kind.long * mix(0.90, 1.25, old) * (1. + 0.35 * c(3)) / mix(0.8, 1.05, old);
     let thick = kind.thick * mix(1.35, 0.95, old);
     let wavy = 0.045 * old * (0.6 + c(4));
     let edge_drop = mix(0.22, 0.03, old);
@@ -496,16 +496,16 @@ fn capped(kind: &Kind, old: f32, seed: u64) -> Shape {
         let much = if slim {
             0.
         } else {
-            0.26 * smoothstep(0.45, 1., old)
+            0.20 * smoothstep(0.45, 1., old)
         };
         (
             chance(seed, k) * TAU,
-            much * (1.7 * chance(seed, k + 1) - 0.7).max(0.),
+            much * (2.2 * chance(seed, k + 1) - 1.5).max(0.),
             0.12 + 0.16 * chance(seed, k + 2),
         )
     });
     let own = chance(seed, 79) * 90.;
-    let uneven = if slim { 0.02 } else { 0.05 + 0.09 * old };
+    let uneven = if slim { 0.02 } else { 0.04 + 0.05 * old };
     let out = move |t: f32, turn: f32| {
         // Over the top of the cap, t from its middle to its margin.
         let a = t * PI * 0.5;
@@ -601,7 +601,8 @@ fn capped(kind: &Kind, old: f32, seed: u64) -> Shape {
                 let [much, at, over] = kind.bulb;
                 let bulb = much * (-((v - at) / over).powi(2)).exp() + 0.18 * (1. - v);
                 let flare = 0.35 * smoothstep(0.80, 1., v);
-                (thick * (1. - 0.18 * v + bulb + flare), y)
+                let uneven = 0.30 * (noise(v * 3.1 + grooves, 7.) - 0.5);
+                (thick * (1. - 0.18 * v + bulb + flare + uneven), y)
             },
             |p, u, v| {
                 let rough = 1.

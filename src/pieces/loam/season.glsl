@@ -87,8 +87,14 @@ vec3 beyond(vec3 d,float fine) {
 float dappled(vec3 p,vec4 sway,float soft) {
  vec2 q=p.xz-Sun.xz/Sun.y*p.y;
  vec4 a=texture2D(Dapples,(q+sway.xy)/DAPPLED);
- float b=texture2D(Dapples,(q*0.61+sway.zw)/DAPPLED+0.37).y;
- return mix(a.x,a.z,soft)*smoothstep(0.25,0.75,b);
+ float b=texture2D(Dapples,(q*0.61+sway.zw)/DAPPLED+0.37).y,lit=mix(a.x,a.z,soft);
+ // Bare crowns let through more of it, and draw their boughs and twigs over that.
+ float bare=0.8*(1.0-smoothstep(0.05,0.45,Weather.x));
+ if(bare>0.0) {
+  float bough=abs(grain((q+sway.xy)*0.33+3.0).x-0.5),twig=abs(grain((q+sway.zw)*1.15+9.0).z-0.5);
+  lit=mix(lit,0.85*mix(smoothstep(0.01,0.09,bough)*(0.45+0.55*smoothstep(0.0,0.14,twig)),0.60,0.6*soft),bare);
+ }
+ return lit*smoothstep(0.25,0.75,b);
 }
 float dapple(vec3 p,vec4 sway) { return dappled(p,sway,0.0); }
 

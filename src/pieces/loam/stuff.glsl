@@ -7,6 +7,19 @@ struct Met {
 };
 
 vec3 bump(vec3 n,vec3 g,float by) { g-=n*dot(g,n); return normalize(n-g*by); }
+// How deep a bird has trodden the snow, that walked up the near bank: three toes before, one behind.
+float trodden(vec2 at,float which) {
+ float away=-at.y,step_=floor(away/0.95),side=mod(step_,2.0)*2.0-1.0;
+ float bend=0.5+0.5*which,mid=(step_+0.5)*0.95;
+ float way=0.45*cos(mid*bend+which*9.0)-0.22;
+ float along=-3.6-2.2*which+0.45*sin(mid*bend+which*9.0)/bend-0.22*(mid-9.0);
+ vec2 ahead=normalize(vec2(way,1.0)),q=vec2(at.x-along,away-mid);
+ q=vec2(dot(q,vec2(ahead.y,-ahead.x))-0.10*side,dot(q,ahead)+0.05)*(1.0+0.2*hash(vec2(step_,which)));
+ float off=max(abs(q.x)-0.012,0.0)+max(-q.y-0.14,0.0)+max(q.y-0.32,0.0);
+ q=vec2(abs(q.x),q.y); vec2 toe=vec2(0.5,0.866); float l=clamp(dot(q,toe),0.0,0.25);
+ off=min(off,length(q-toe*l)-0.010);
+ return 1.0-smoothstep(0.004,0.042,off);
+}
 vec3 slope(vec3 p,float size) {
  float e=0.08;
  float h=fractal3(p*size).x;
@@ -107,33 +120,40 @@ Met met(vec3 o,vec3 d) {
   float lichen=smoothstep(0.60,0.65,fractal3(local*3.7+13.0).y+0.10*(h.y-0.5))*step(0.0,n.y);
   m.color=mix(m.color,vec3(0.27,0.29,0.23)*(0.6+0.6*h.y),lichen*0.6*seed.x);
   float green=smoothstep(0.40,0.66,fractal3(p*1.3+5.0).x+0.30*(n.y-0.5)+0.15*(h.y-0.5)+0.08*Moss);
-  m.color=mix(m.color,vec3(0.042,0.058,0.016)*(0.2+0.7*h.y+0.8*k.y),green*0.85*smoothstep(0.30,0.55,k.x+0.3*green));
+  vec2 speck=noise3(local*95.0);
+  m.color*=0.72+0.56*speck.x; m.color=mix(m.color,vec3(0.26,0.25,0.23),smoothstep(0.80,0.90,speck.y)*0.5);
+  m.color=mix(m.color,vec3(0.042,0.058,0.016)*(0.2+0.7*h.y+0.8*k.y),green*0.75*smoothstep(0.40,0.62,k.x+0.3*green));
   float low=1.0-smoothstep(0.15,0.5,p.y-seed.y); // seed.y is where the water stands.
   m.color*=mix(1.0,0.45,low);
-  n=bump(n,slope(local,3.0),0.14); n=bump(n,slope(local,13.0),0.05);
+  n=bump(n,slope(local,3.0),0.18); n=bump(n,slope(local,13.0),0.10);
   m.gloss=0.2*wet+0.75*low; m.rough=mix(0.5,0.16,low);
  } else if(s<6.5) { // The skin of a mushroom.
   vec2 h=fractal3(local*7.0);
   vec4 tint=kind(seed.x);
   float edge=on.y; // 0 at the top, 1 at the margin.
   m.color=tint.rgb*mix(vec3(0.78,0.74,0.70),vec3(1.20,1.35,1.15),pow(edge,1.6));
-  m.color=mix(m.color,m.color*vec3(1.25,1.7,1.5),smoothstep(0.45,0.75,fractal3(local*1.6+seed.z*13.0).x)*0.6);
+  m.color=mix(m.color,m.color*vec3(1.30,1.42,1.30),smoothstep(0.42,0.72,fractal3(local*1.6+seed.z*13.0).x)*0.6);
+  // Red ones fade to ocher in patches.
+  if(tint.r>6.0*tint.g) m.color=mix(m.color,vec3(0.40,0.17,0.05),0.45*smoothstep(0.48,0.76,fractal3(local*2.4+seed.z*31.0).y+0.12*edge));
   float streak=fractal3(vec3(cos(on.x*6.2832)*9.0,sin(on.x*6.2832)*9.0,edge*2.0+seed.z*20.0)).x;
-  m.color*=0.86+0.28*streak;
+  bool thin=under(seed.x).a>0.5;
+  m.color*=thin?0.86+0.28*streak:0.95+0.10*streak;
   // Fibers from the middle out, and no two of one color.
   float fiber=noise3(vec3(cos(on.x*6.2832)*31.0,sin(on.x*6.2832)*31.0,edge*3.0+seed.z*20.0)).x;
-  m.color*=(0.80+0.40*fiber)*(0.82+0.36*fract(seed.z*7.3));
+  m.color*=(thin?0.80+0.40*fiber:0.94+0.12*fiber)*(0.82+0.36*fract(seed.z*7.3));
+  // Close to, a skin is like fine leather.
+  vec2 pore=noise3(local*47.0+seed.z*5.0); m.color*=0.90+0.20*pore.x;
   // Thin caps show their gills through the skin.
-  if(under(seed.x).a>0.5) m.color*=1.0-0.45*smoothstep(0.35,0.9,edge)*smoothstep(-0.2,0.6,sin(on.x*176.0))-0.25*(1.0-smoothstep(0.0,0.35,edge));
+  if(thin) m.color*=1.0-0.45*smoothstep(0.35,0.9,edge)*smoothstep(-0.2,0.6,sin(on.x*176.0))-0.25*(1.0-smoothstep(0.0,0.35,edge));
   m.color=mix(m.color,m.color*vec3(0.55,0.45,0.38),smoothstep(0.55,0.78,h.y)*0.45);
   m.color=mix(m.color,vec3(0.07,0.048,0.03),smoothstep(0.58,0.74,fractal3(local*9.0+seed.z*50.0).x)*0.40);
   m.through=m.color*0.55*vec3(1.15,0.85,0.55)*smoothstep(0.1,0.9,edge);
   // Crumbs of what they pushed up through cling to the top.
-  vec2 crumb=cells(local.xz*6.0+seed.z*17.0);
-  float dirt=step(crumb.y,0.22*(1.0-edge))*(1.0-smoothstep(0.16,0.24,crumb.x+0.10*(h.x-0.5)));
+  vec2 crumb=cells(local.xz*7.0+seed.z*17.0+1.1*(noise3(local*11.0+seed.z*3.0)-0.5));
+  float dirt=step(crumb.y,0.20*(1.0-edge))*(1.0-smoothstep(0.0,0.07,crumb.x-0.05-0.16*fract(crumb.y*173.0)+0.22*(pore.y-0.5)));
   m.color=mix(m.color,mix(vec3(0.045,0.030,0.020),vec3(0.15,0.095,0.050),fract(crumb.y*41.0)),dirt); m.through*=1.0-dirt;
   n=bump(n,slope(local,5.0),0.08); n=bump(n,slope(local,17.0),0.03);
-  m.gloss=(0.6*tint.a+0.30*wet)*(0.55+0.9*h.x)*(1.0-dirt); m.rough=mix(0.44,0.20,min(1.0,tint.a+0.4*wet));
+  m.gloss=(0.6*tint.a+0.18*wet)*(0.55+0.9*h.x)*(1.0-dirt); m.rough=mix(0.44,0.20,min(1.0,tint.a+0.4*wet));
  } else if(s<7.5) { // Gills.
   vec4 tint=under(seed.x);
   m.color=tint.rgb*(0.85+0.3*fract(on.x*37.0+seed.z));
@@ -157,9 +177,18 @@ Met met(vec3 o,vec3 d) {
   m.through=m.color*mix(vec3(1.30,1.15,0.45),vec3(1.05,0.92,0.62),smoothstep(0.2,0.7,seed.x))*0.85;
   m.gloss=0.32; m.rough=mix(0.45,0.25,wet);
  } else if(s<10.5) { // Snow.
-  m.color=vec3(0.90,0.92,0.95);
+  // The wind has worked it, and bits of bark and bud have come down on it.
+  m.color=vec3(0.90,0.92,0.95)*(0.93+0.07*fractal3(p*2.3).x);
+  vec2 bit=cells(p.xz*2.7+0.8*(noise3(p*9.0)-0.5));
+  float bark=step(bit.y,0.16)*(1.0-smoothstep(0.0,0.025,bit.x-0.015-0.35*bit.y*fract(bit.y*91.0)));
+  m.color=mix(m.color,vec3(0.10,0.065,0.04),bark);
   m.through=vec3(0.0);
-  n=bump(n,slope(p,11.0),0.05);
+  n=bump(n,slope(p*vec3(1.0,1.0,1.9),0.9),0.10); n=bump(n,slope(p,11.0),0.07); n=bump(n,slope(p,37.0),0.05);
+  if(seed.x!=0.5&&p.z>-26.0&&p.x<0.0) {
+   float deep=trodden(p.xz,seed.x),e=0.012;
+   vec2 dips=vec2(trodden(p.xz+vec2(e,0),seed.x),trodden(p.xz+vec2(0,e),seed.x))-deep;
+   n=bump(n,vec3(-dips.x,0,-dips.y)/e,0.035); m.color*=1.0-vec3(0.42,0.36,0.27)*deep;
+  }
   float glint=step(0.985,hash(floor(p.xz*60.0)+floor(p.y*60.0)));
   m.gloss=0.25+0.6*glint; m.rough=0.25;
  } else if(s<11.5) { // Petals.
@@ -184,11 +213,11 @@ Met met(vec3 o,vec3 d) {
  } else if(s>14.5) { // The bells of a foxglove: on.x round them, their lower lip at three quarters, on.y out to it.
   bool white=seed.y>0.80; float low=1.0-smoothstep(0.10,0.27,abs(on.x-0.75));
   vec2 h=fractal3(vec3(on*vec2(5,4),seed.z*31.0));
-  vec3 deep=white?vec3(0.66,0.63,0.55):mix(vec3(0.42,0.070,0.27),vec3(0.52,0.130,0.38),seed.y);
-  m.color=mix(deep,mix(deep,vec3(0.74,0.66,0.66),0.55),low*0.7)*(0.75+0.5*h.x);
+  vec3 deep=white?vec3(0.66,0.63,0.55):mix(vec3(0.35,0.080,0.225),vec3(0.50,0.165,0.36),seed.y);
+  m.color=mix(deep,mix(deep,vec3(0.74,0.66,0.66),0.40),low*0.6)*(0.72+0.5*h.x)*(0.80+0.25*smoothstep(0.2,0.9,on.y));
   m.color=mix(m.color,vec3(0.52,0.55,0.34),0.5*(1.0-smoothstep(0.0,0.22,on.y)));
   if(behind) { // Within: pale, with dark spots ringed with white along the lower side.
-   m.color=mix(m.color,vec3(0.76,0.69,0.70),0.35+0.5*low);
+   m.color=mix(m.color,vec3(0.70,0.60,0.62),0.10+0.42*low);
    vec2 spot=cells(on*vec2(26,9)+seed.z*13.0); float here=low*step(0.25,spot.y)*smoothstep(0.15,0.35,on.y);
    m.color=mix(m.color,vec3(0.80,0.76,0.75),here*(1.0-smoothstep(0.16,0.22,spot.x)));
    m.color=mix(m.color,white?vec3(0.30,0.20,0.10):vec3(0.13,0.012,0.055),here*(1.0-smoothstep(0.05,0.09,spot.x)));
@@ -204,8 +233,10 @@ Met met(vec3 o,vec3 d) {
   float g=fractal3(p*3.0).x,h=fractal3(p*22.0).y;
   // It slides off a leaf, first where that is thin.
   float leaf=s>0.5&&s<1.5?0.26+0.34*smoothstep(0.3,1.0,abs(on.x-0.5)*2.0):0.0;
-  float lies=smoothstep(-0.05,0.25,Weather.y*1.13-0.50+0.60*(n.y-0.4)+0.25*(g-0.5)+0.60*(h-0.5)-leaf);
-  lies*=step(0.001,Weather.y)*step(0.15,n.y)*step(wetline(p),p.y);
+  float soft=s>2.5&&s<3.5?0.22:0.0,lies=smoothstep(-0.05-soft,0.25+soft,Weather.y*1.13-0.50+0.60*(n.y-0.4)+0.25*(g-0.5)+0.60*(h-0.5)-leaf);
+  lies*=step(0.001,Weather.y)*smoothstep(0.02,0.34,n.y)*step(wetline(p),p.y);
+  // By running water it melts from what lies on the bank.
+  if(s>0.5&&s<4.6) lies*=smoothstep(0.10,0.65,p.y-wetline(p)+0.25*(g-0.5));
   m.color=mix(m.color,vec3(0.88,0.91,0.95),lies); m.through*=1.0-lies; m.gloss=mix(m.gloss,0.15,lies);
   // Frost is needles, thickest along the margins of leaves.
   float margin=(s>0.5&&s<1.5)||(s>8.5&&s<9.6)?smoothstep(0.45,1.0,abs(on.x-0.5)*2.0):0.0;
