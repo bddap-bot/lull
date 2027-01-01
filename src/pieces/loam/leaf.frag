@@ -22,12 +22,12 @@ void main() {
  vec3 light=(c*mix(low,sky,up)+through*mix(sky,low,up)*0.8)*Lies.y;
  float faces=dot(n,Sun),sun=dapple(At,Sway);
  if(Lies.w>0.0) { // What stands between the sun and the ground round it shades it too.
-  float most=0.0;
+  float lit=0.0;
   for(int k=0;k<8;k++) {
    float a=float(k)*2.4; vec2 o=vec2(cos(a),sin(a))*(0.008+0.003*float(k));
-   most=max(most,dot(texture2D(Ground,(gl_FragCoord.xy+o*Size.y)/Size).rgb,vec3(1)));
+   lit+=smoothstep(0.004,0.03,dot(texture2D(Ground,(gl_FragCoord.xy+o*Size.y)/Size).rgb,vec3(1))/max(dot(Sunlight,vec3(1)),1e-3))/8.0;
   }
-  sun*=mix(1.0,smoothstep(0.004,0.03,most/max(dot(Sunlight,vec3(1)),1e-3)),Lies.w);
+  sun*=mix(1.0,smoothstep(0.1,0.5,lit),Lies.w); // One bright speck is not the sun.
  }
  light+=0.8*Sunlight*sun*(faces>0.0?c*faces:through*-faces);
  vec3 h=normalize(Sun-v); float shine=0.04+0.16*fifth(1.0+dot(n,v));
