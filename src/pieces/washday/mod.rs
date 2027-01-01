@@ -6,6 +6,7 @@ use crate::slowly::slowly;
 use lull::noise::{hash, mix};
 use lull::washday_cloth::{Cut, Sheet, Washing, SHEETS, STEPS};
 use lull::washday_state::{Air, Light, HOUR, MET, SLOW, WAY};
+use macroquad::experimental::coroutines::{start_coroutine, Coroutine};
 use macroquad::miniquad::*;
 use macroquad::prelude::{
     draw_rectangle, get_internal_gl, screen_height, screen_width, vec3, Color, Mat4, Vec3,
@@ -153,6 +154,7 @@ pub struct Washday {
     square: Mesh,
     grain: TextureId,
     weave: TextureId,
+    weaving: Coroutine,
     stems: Mesh,
     stand: usize,
     things: Mesh,
@@ -172,7 +174,7 @@ pub struct Washday {
 
 const SIDE: usize = 512;
 /// What a wash leaves in cotton: slopes of its creases, the thickness of its threads, and noise.
-async fn weave() -> Vec<u8> {
+async fn woven() -> Vec<u8> {
     let field = |x: i32, y: i32| -> f32 {
         // It repeats, being noise over a ring in each direction.
         let mut sum = 0.;
@@ -218,13 +220,14 @@ async fn weave() -> Vec<u8> {
                 (hash(x as i32, y as i32 + 999) * 255.) as u8,
             ]);
         }
+        lull::rest().await;
     }
     texels
 }
 
 impl super::Place for Washday {
     async fn open() -> Self {
-        Self::new(crate::device_rate()).await
+        Self::new(crate::device_rate())
     }
     fn frame(&mut self, _: f64, heard: bool) {
         self.draw(macroquad::prelude::get_frame_time(), heard);
@@ -329,7 +332,7 @@ fn small(washing: &Washing, share: f32) -> Vec<f32> {
 }
 
 impl Washday {
-    async fn new(sound_rate: u32) -> Self {
+    fn new(sound_rate: u32) -> Self {
         let common = &(numbers() + include_str!("common.glsl"));
         let on = include_str!("sheet.glsl");
         let blade = include_str!("blade.glsl");
@@ -402,6 +405,12 @@ impl Washday {
         let epoch = crate::wall_time();
         let washing = Washing::new(epoch);
         let things = small(&washing, 1.);
+        let weave = gpu::texture(
+            (SIDE as u32, SIDE as u32),
+            &vec![128; SIDE * SIDE * 4],
+            FilterMode::Linear,
+            TextureWrap::Repeat,
+        );
         Self {
             washing,
             hung,
@@ -412,12 +421,11 @@ impl Washday {
                 FilterMode::Linear,
                 TextureWrap::Repeat,
             ),
-            weave: gpu::texture(
-                (SIDE as u32, SIDE as u32),
-                &slowly(0.3, weave()).await,
-                FilterMode::Linear,
-                TextureWrap::Repeat,
-            ),
+            weave,
+            // The yard does not wait for it, or a slow device would show nothing meanwhile.
+            weaving: start_coroutine(async move {
+                gpu::update(weave, &slowly(0.3, woven()).await);
+            }),
             stand: stems.len(),
             stems: field,
             things: Mesh::moving(
@@ -527,7 +535,8 @@ impl Washday {
         } else {
             (off * 0.04).clamp(-most, most)
         };
-        if off.abs() > 2. {
+        // A slow device's frame may itself take seconds, but none goes back.
+        if !(-2. ..=5.).contains(&off) {
             (self.risen, self.waited) = (0., 0.);
         }
         let epoch = self.epoch;
@@ -541,8 +550,9 @@ impl Washday {
             36
         };
         let share = self.washing.follow(epoch, steps.min(36));
-        self.waited += took;
-        if share.is_some() || self.risen > 0. || self.waited > 4. {
+        self.waited += took.clamp(0., 0.25);
+        let whole = share.is_some() && self.weaving.is_done();
+        if whole || self.risen > 0. || self.waited > 2. {
             self.risen = (self.risen + took.clamp(0., 0.25) / 2.2).min(1.);
         }
         let share = share.unwrap_or(1.);
@@ -611,7 +621,7 @@ impl Washday {
 
         if self.risen < 1. {
             // The yard shows through from the first frame, while the sheets settle.
-            let haze = 0.86 * (1. - lull::noise::smooth(self.risen));
+            let haze = 0.6 * (1. - lull::noise::smooth(self.risen));
             draw_rectangle(
                 0.,
                 0.,
