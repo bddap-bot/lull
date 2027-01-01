@@ -40,12 +40,6 @@ vec2 fine(vec2 q,vec2 v) {
  }
  return g;
 }
-float bubble(vec2 p,float foam) {
- vec2 a=cells(p*13.0),b=cells(p*29.0+5.0);
- float ring=(1.0-smoothstep(0.30,0.52,a.x))*(0.45+0.55*smoothstep(0.12,0.34,a.x))*step(a.y,foam*0.8);
- float small=(1.0-smoothstep(0.30,0.50,b.x))*step(b.y,foam*1.1)*0.75;
- return max(ring,small);
-}
 vec3 mirrored(vec3 d) {
  // Nearer the level than this are only the banks, seen edge on.
  d.y=max(d.y,0.10);
@@ -69,7 +63,7 @@ void main() {
  float far=dot(At-Eye,Ahead);
  // Ice grows from the banks and wherever the water idles.
  float ice=smoothstep(0.0,0.07,Ice*1.55-0.42*speed*smoothstep(0.0,0.12,deep)-0.75*grain(At.xz*1.3).x-0.25*grain(At.xz*5.0).z-0.05);
- vec2 small=fine(vec2(At.x,-At.z-3.0*steep),v)*(0.016+0.034*smoothstep(0.4,3.5,speed)+0.10*smoothstep(0.05,0.4,steep))*mix(1.0,0.25,smoothstep(8.0,18.0,far));
+ vec2 small=fine(vec2(At.x,-At.z-3.0*steep),v)*(0.010+0.034*smoothstep(0.4,3.5,speed)+0.10*smoothstep(0.05,0.4,steep))*mix(1.0,0.25,smoothstep(8.0,18.0,far));
  grad+=small;
  grad*=1.0-ice; grad+=ice*(grain(At.xz*4.0).xz-grain(At.xz*4.0+0.3).xz)*0.10;
  // No wave this small stands steeper.
@@ -99,9 +93,9 @@ void main() {
  float share=0.03+0.97*pow(max(0.0,1.0-slant),3.2);
  vec3 back=reflect(d,normal);
  // Waves too small to be drawn blur it.
- vec3 image=vec3(0); vec2 swing=vec2(0.10,0.04);
+ vec3 image=vec3(0); vec2 swing=vec2(0.17,0.07);
  for(int k=0;k<4;k++) {
-  image+=0.25*min(mirrored(back+vec3(swing.x,0.0,swing.y)),Above*4.0); swing=vec2(-swing.y,swing.x);
+  image+=0.25*min(mirrored(back+vec3(swing.x,0.0,swing.y)),Above*1.8); swing=vec2(-swing.y,swing.x);
  }
  color=mix(color,image,share);
  // Farther off a pixel holds many facets.
@@ -122,17 +116,8 @@ void main() {
   float threads=smoothstep(0.40,0.85,wide)*0.55+smoothstep(0.45,0.95,thin)*(0.25+0.55*wide)+0.30*(drops-0.5)*wide;
   color=mix(color,white,falls*clamp(threads,0.0,1.0)*smoothstep(0.0,0.75,down)*(0.26+0.44*down));
  }
- // Foam: small bubbles close together, each with its own bright edge.
- float foam=texture2D(State,on).z*(1.0-falls);
- foam=1.2*max(0.0,foam-0.27);
- if(foam>0.0) {
-  vec2 p=vec2(At.x,-At.z);
-  float t=fract(Time*1.3),u=fract(Time*1.3+0.5);
-  float a=bubble(p-v*(t-0.5)/1.3,foam),b=bubble(p-v*(u-0.5)/1.3+3.1,foam);
-  float cover=mix(b,a,1.0-abs(2.0*t-1.0));
-  // Bubbles too small to be told apart are a paleness.
-  color=mix(color,white,mix(foam*0.30,cover*0.45,(1.0-smoothstep(8.5,14.0,far))));
- }
+ // Foam, whose bubbles are too small to be told apart.
+ color=mix(color,white,0.38*max(0.0,texture2D(State,on).z*(1.0-falls)-0.27));
  vec3 frozen=Above*vec3(0.50,0.55,0.58)*(0.75+0.5*grain(At.xz*3.0).x)+Sunlight*0.10*sun;
  color=mix(color,mix(frozen,image,share),ice*0.80);
  gl_FragColor=vec4(color,1);

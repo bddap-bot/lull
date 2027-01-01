@@ -232,7 +232,7 @@ fn shoot(
         along,
         |v| {
             let off = (v * buds as f32 - (v * buds as f32).round()) / 0.12;
-            let ends = 1. - (2. * v - 1.).abs().powi(60);
+            let ends = 1. - 0.9 * (2. * v - 1.).abs().powi(300);
             (
                 way(v),
                 thick * (1. - 0.6 * v) * (1. + 0.30 * (-off * off).exp()) * ends,
@@ -240,9 +240,9 @@ fn shoot(
         },
         |u, v| {
             thick
-                * 0.35
-                * (noise(u * 5. + k, v * long * 4.) - 0.5)
-                * (1. - (2. * v - 1.).abs().powi(60))
+                * (0.45 * (noise(u * 5. + k, v * long * 4.) - 0.5)
+                    + 0.20 * (noise(u * 3. + k, v * long * 17.) - 0.5))
+                * (1. - 0.9 * (2. * v - 1.).abs().powi(300))
         },
     )
 }
@@ -422,17 +422,21 @@ pub fn sorrel(seed: u64) -> Shape {
     for i in 0..3 {
         let turned = Quat::from_rotation_y(i as f32 * TAU / 3. + c(3))
             * Quat::from_rotation_x(droop + 0.3 * c(4 + i));
-        let heart = Shape::sheet(Stuff::Green, 12, 8, |u, v| {
-            // Two round lobes, folded a little along the middle.
+        let (fold, size) = (0.15 + 0.45 * chance(seed, 68 + i), 0.9 + 0.25 * c(7 + i));
+        let heart = Shape::sheet(Stuff::Heart, 16, 10, |u, v| {
+            // Two round lobes with a notch between them, folded along the middle.
             let x = (0.5 - u) * 2.;
-            let lobe = (1. - (2.1 * x.abs() - 1.05).powi(2)).max(0.).sqrt();
-            let out = x * 0.23 * v.powf(0.75);
+            let lobe = (1. - (2. * x.abs() - 1.).powi(2)).max(0.).sqrt();
+            let long = (0.235 + 0.085 * lobe) * (1. - 0.38 * smoothstep(0.55, 1., x.abs()));
+            let out = x * 0.235 * v.powf(0.62);
+            let wave = 0.012 * (x * 7. + v * 5. + seed as f32).sin() * v;
             vec3(
-                out,
-                0.22 * out.abs() - 0.10 * v * v,
-                (0.17 + 0.17 * lobe) * v,
-            )
-        });
+                out * (1. - 0.35 * fold),
+                fold * out.abs() - 0.13 * v * v + wave,
+                long * v,
+            ) * size
+        })
+        .numbered(c(10 + i) + 0.5);
         shape.add(&heart, Mat4::from_rotation_translation(turned, top));
     }
     shape
@@ -484,14 +488,33 @@ pub fn sprout(seed: u64, leaves: u64, tall: f32) -> Shape {
         let turned = Quat::from_rotation_y(i as f32 * 2.4 + c(2))
             * Quat::from_rotation_x(0.15 + 0.5 * chance(seed + i, 90));
         let long = 0.62 * (0.7 + 0.5 * chance(seed + i, 91));
-        let blade = Shape::sheet(Stuff::Green, 6, 12, |u, w| {
-            let x = (0.5 - u) * 2. * Tree::Beech.outline(w.clamp(0.01, 0.99)) * 1.15;
-            // On a short stalk of its own.
-            vec3(
-                if w < 0.02 { x * 0.4 } else { x },
-                0.05 * (w * 22.).sin() * x.abs() - 0.22 * w * w - 0.25 * x.abs(),
-                w + 0.16,
-            ) * long
+        let d = |k: u64| chance(seed * 50 + i, k + 400) - 0.5;
+        let tree = [Tree::Beech, Tree::Hazel, Tree::Birch][(seed % 3) as usize];
+        let (fold, arch, twist, wave) = (
+            0.15 + 0.5 * chance(seed * 50 + i, 404),
+            0.10 + 0.35 * chance(seed * 50 + i, 405),
+            0.5 * d(0),
+            0.02 + 0.05 * chance(seed * 50 + i, 406),
+        );
+        const TEETH: usize = 20;
+        let blade = Shape::sheet(Stuff::Green, 8, TEETH * 2, |u, w| {
+            let x = (0.5 - u) * 2.;
+            // Teeth that point onward, and no side like the other.
+            let tooth = match ((w * TEETH as f32 * 2.).round() as usize) % 2 {
+                0 => 0.98,
+                _ => 1.02,
+            };
+            let edge = 1. + (tooth - 1.) * x.abs().powi(6) + 0.10 * d(1) * x.signum();
+            let out = x * tree.outline(w.clamp(0.01, 0.99)) * 1.10 * edge;
+            let side = if w < 0.02 { out * 0.4 } else { out };
+            let ripple = wave * (w * (15. + 9. * d(2)) + x.signum() * 1.7).sin() * x * x;
+            let at = vec3(
+                side,
+                fold * side.abs() * (1. - 0.6 * side.abs()) + ripple,
+                0.,
+            );
+            Quat::from_rotation_z(twist * w) * at * long
+                + vec3(0.05 * d(3) * w * w, -arch * w * w, w + 0.16) * long
         });
         let mut blade = blade;
         blade.add(
@@ -566,7 +589,8 @@ pub fn acorn(seed: u64) -> Shape {
                 8,
                 |v| ((v * PI * 0.55).sin() * 0.135, 0.13 * v * v - 0.03),
                 |p, u, v| p * (1. + 0.10 * noise(u * 24., v * 9.)),
-            ),
+            )
+            .bare(),
             Mat4::IDENTITY,
         );
     }
@@ -659,8 +683,8 @@ pub fn foxglove(seed: u64, spire: Spire) -> Shape {
     if spire == Spire::Leaves {
         return shape;
     }
-    let tall = 3.1 + 0.5 * c(2);
-    let lean = vec3(0.35 * (c(3) - 0.5), 0., 0.35 * (c(4) - 0.5));
+    let tall = 2.9 + 0.9 * c(2);
+    let lean = vec3(0.9 * (c(3) - 0.5), 0., 0.5 * (c(4) - 0.5));
     let at = |v: f32| {
         // The tip nods over while it grows.
         let nod = 0.16 * smoothstep(0.86, 1., v).powi(2);
@@ -680,14 +704,14 @@ pub fn foxglove(seed: u64, spire: Spire) -> Shape {
             shape.add(&leaf(0.95 - 0.13 * i as f32, 50 + i), placed);
         }
     }
-    let bells = 18;
+    let bells = 24;
     for i in 0..bells {
         let up = i as f32 / (bells - 1) as f32;
-        let from = at(0.37 + 0.615 * up);
+        let from = at(0.33 + 0.655 * up);
         // All round the stalk, and then drawn to the side of the light.
         let round = (i as f32 * 2.399 + PI).rem_euclid(TAU) - PI;
         let turned = Quat::from_rotation_y(round * 0.68 + 0.3 * (c(100 + i) - 0.5));
-        let size = 1.08 - 0.44 * up + 0.12 * (c(140 + i) - 0.5);
+        let size = 1.12 - 0.66 * up + 0.16 * (c(140 + i) - 0.5);
         let (over, open) = match spire {
             Spire::Blooms(over, open) => (over, open),
             _ => (1.1, 1.1),

@@ -35,7 +35,7 @@ use stream::Stream;
 const TOP_ROWS: u32 = 128;
 /// Degrees from the top of the picture to its foot, and as much more as a tall screen gets.
 const TALL: (f32, f32) = (40., 9.);
-const APERTURE: f32 = 0.034;
+const APERTURE: f32 = 0.040;
 const SHARP: f32 = 12.5;
 
 /// Seconds of turns after which the first picture is shown, if it has had so many by then.

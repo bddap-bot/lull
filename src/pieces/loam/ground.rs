@@ -88,7 +88,9 @@ fn rise(x: f32, away: f32, cx: f32, ca: f32, wide: f32) -> f32 {
 
 pub fn height(x: f32, away: f32) -> f32 {
     let level = level(away);
-    let edge = noise(x * 1.1 + 40., away * 1.1) - 0.5;
+    let edge = noise(x * 1.1 + 40., away * 1.1) - 0.5
+        + 0.55 * (noise(x * 3.3 + 11., away * 3.3) - 0.5)
+        + 0.30 * (noise(x * 8.1, away * 8.1 + 23.) - 0.5);
     let from = (x - course(away)).abs() - breadth(away) + 0.5 * edge;
     let rolling = 1.9 * (fractal(x * 0.13 + 3., away * 0.13, 3) - 0.42);
     let small = 0.42 * (fractal(x * 0.8 + 9., away * 0.8, 3) - 0.5);
@@ -267,7 +269,8 @@ pub fn log() -> Shape {
             let r = v * radius * 1.02;
             let splinter = 0.5 * noise(c * r * 9. + 3., s * r * 9.) * (1. - 0.6 * v);
             end + (side * c + over * s) * r + axis * (splinter - 0.2)
-        }),
+        })
+        .bare(),
         macroquad::prelude::Mat4::IDENTITY,
     );
     shape
@@ -316,8 +319,8 @@ pub fn drifted(x: f32, away: f32) -> f32 {
     round + 0.34 * (fractal(x * 0.42 + 70., away * 0.42, 3) - 0.42)
 }
 
-/// The top of deep snow: it rounds off what lies under it, hangs over the creek's banks and
-/// shrinks back from trunks. It is laid lower when there is less.
+/// The top of deep snow: it rounds off what lies under it, thins out raggedly before the creek's
+/// banks and shrinks back from trunks. It is laid lower when there is less.
 pub fn drift(trunks: impl Iterator<Item = (f32, f32, f32)>) -> Shape {
     let trunks: Vec<_> = trunks.collect();
     let far = 120_f32;
@@ -332,9 +335,12 @@ pub fn drift(trunks: impl Iterator<Item = (f32, f32, f32)>) -> Shape {
             .sum();
         let fine =
             0.035 * (noise(x * 3.1, away * 3.1) - 0.5) + 0.012 * (noise(x * 11., away * 11.) - 0.5);
-        let y = drifted(x, away) + 0.12 + fine
-            - 1.4 * smoothstep(0.30, -0.30, from)
-            - 0.9 * melted.min(1.);
+        let ragged = from + 1.1 * (fractal(x * 1.3 + 5., away * 1.3, 3) - 0.5);
+        let y = mix(
+            height(x, away) - 0.80,
+            drifted(x, away) + 0.12 + fine,
+            smoothstep(0.25, 1.15, ragged) * smoothstep(0., 0.3, from),
+        ) - 0.9 * melted.min(1.);
         vec3(x, y, -away)
     })
 }

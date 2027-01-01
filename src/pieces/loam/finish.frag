@@ -43,6 +43,7 @@ float sided(vec2 at,float apart) {
  }
  return best;
 }
+float softness(vec2 at) { return max(0.42*blur(unkept(texture2D(Far,at).a/Turns.z),Lens,Size.y),0.62*clamp(Size.y/2160.0,0.5,1.0)); }
 void main() {
  vec2 e=1.0/Size;
  vec4 here=light(At);
@@ -56,12 +57,14 @@ void main() {
   float own=tone(here.rgb); here.rgb*=clamp(own,min(least,most),most)/max(own,1e-5);
  }
  if(Pass.w>1.5) {
-  // What the lens has blurred is smooth, however few rays went through it.
-  float reach=0.42*blur(unkept(texture2D(Far,At).a/Turns.z),Lens,Size.y);
+  // What the lens has blurred is smooth, however few rays went through it, and nothing is sharper than
+  // glass and film would have it. The looks lie in no rows, or the noise would.
+  float reach=softness(At);
   vec4 all=here; float whole=1.0;
-  if(reach>0.4) for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++) if(x!=0||y!=0) {
-   vec2 at=At+vec2(x,y)*e*reach; float other=0.42*blur(unkept(texture2D(Far,at).a/Turns.z),Lens,Size.y);
-   float w=exp(-float(x*x+y*y)*0.30)*smoothstep(0.2,0.8,other/reach);
+  for(int k=0;k<24;k++) {
+   float turn=float(k)*2.4,out_=2.5*sqrt((float(k)+0.5)/24.0);
+   vec2 at=At+vec2(cos(turn),sin(turn))*out_*e*reach;
+   float w=exp(-out_*out_*0.30)*smoothstep(0.2,0.8,softness(at)/reach);
    all.rgb+=light(at).rgb*w; whole+=w;
   }
   vec3 seen=all.rgb/whole;
@@ -97,7 +100,7 @@ void main() {
   float unlike=(tone(s.rgb)-level)*near,w=0.14*exp(-dot(o,o)*0.35-unlike*unlike);
   if(Part<0.5) {
    vec4 p=texture2D(Plain,at)/Turns.y; vec3 off=abs(p.rgb-plain.rgb)/(p.rgb+plain.rgb+0.03);
-   w*=exp(-dot(off,vec3(2.0))-abs(p.a-plain.a)*9.0-abs(texture2D(Far,at).a/Turns.z-far)*50.0/Pass.x);
+   w*=exp(-dot(off,vec3(2.0))-abs(p.a-plain.a)*5.0-abs(texture2D(Far,at).a/Turns.z-far)*50.0/Pass.x);
   }
   sum+=s.rgb*w; total+=w;
  }

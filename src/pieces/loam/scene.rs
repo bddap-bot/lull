@@ -23,7 +23,7 @@ pub struct Texels {
     pub faces: Vec<f32>,
 }
 /// Rows of both, so that neither has to move as it grows, which would take twice its room.
-const ROWS: [usize; 2] = [862, 3091];
+const ROWS: [usize; 2] = [888, 3200];
 pub struct Store {
     texels: Texels,
     shapes: Vec<Kept>,
@@ -350,10 +350,10 @@ impl Library {
             fronds: making
                 .many(5, |i| grow::frond(i + 1, 4.6 + 0.5 * i as f32))
                 .await,
-            sorrels: making.many(6, |i| grow::sorrel(i + 1)).await,
+            sorrels: making.many(10, |i| grow::sorrel(i + 1)).await,
             grasses: making.many(4, |i| grow::grass(i + 1, 16, 2.1)).await,
             sprouts: making
-                .many(5, |i| grow::sprout(i + 1, 3 + i % 4, 1.1 + 0.25 * i as f32))
+                .many(9, |i| grow::sprout(i + 1, 3 + i % 4, 1.1 + 0.14 * i as f32))
                 .await,
             flowers: making.many(4, |i| grow::windflower(i + 1)).await,
             foxgloves: making
@@ -743,6 +743,10 @@ impl Scatter<'_> {
             if k % 19 == 16 {
                 turned *= Quat::from_rotation_x(1.2);
             }
+            // Nothing long lies over the creek right before the lens.
+            if away < 9. && lift > 0. && (x - course(away)).abs() < breadth(away) + 2.4 {
+                continue;
+            }
             let shape = from.start + (chance(k, 8) * from.len() as f32) as usize;
             self.put(shape, at + Vec3::Y * lift, turned, scale, seed);
         }
@@ -1029,7 +1033,7 @@ impl Scatter<'_> {
             seed: [0.5; 3],
             rises: None,
         };
-        let up = mix(-0.40, 0.26, deep);
+        let up = mix(-0.40, 0.44, deep);
         if deep > 0.5 {
             // An edge that only just comes through it would be a scratch on it.
             self.things.retain(|thing| {
@@ -1037,7 +1041,7 @@ impl Scatter<'_> {
                 let at = thing.placed.w_axis;
                 let (x, away) = (at.x, -at.z);
                 // The snow draws back from the creek and from trunks.
-                let bare = (x - course(away)).abs() < breadth(away) + 0.4
+                let bare = (x - course(away)).abs() < breadth(away) + 1.7
                     || (TRUNKS.iter()).any(|(tx, ta, r, ..)| (x - tx).hypot(away - ta) < 2.4 * r);
                 if bare || !small.iter().any(|shapes| shapes.contains(&thing.shape)) {
                     return true;
@@ -1050,10 +1054,8 @@ impl Scatter<'_> {
             for i in 0..self.things.len() {
                 let mut on = self.things[i];
                 if l.rocks.contains(&on.shape) {
-                    if on.placed.w_axis.y > level(-on.placed.w_axis.z) + 0.05 {
+                    if on.placed.w_axis.y > level(0.8 - on.placed.w_axis.z) + 0.25 {
                         on.shape += l.rock_snow.start - l.rocks.start;
-                        // The bird has not been up there.
-                        on.seed[0] = 0.5;
                         self.things.push(on);
                     }
                 } else if on.shape >= l.fungi {
@@ -1072,7 +1074,7 @@ impl Scatter<'_> {
             for k in 0..110 {
                 let k = self.now.stop.wrapping_mul(1000) + k;
                 let (x, away) = Self::spot(k, 6., 34.);
-                if (x - course(away)).abs() < breadth(away) + 0.5 || on_log(x, away).is_some() {
+                if (x - course(away)).abs() < breadth(away) + 1.7 || on_log(x, away).is_some() {
                     continue;
                 }
                 let at = vec3(x, l.lies(x, away) + up + 0.03, -away);
@@ -1085,17 +1087,13 @@ impl Scatter<'_> {
                 self.put(shape, at, turned, 1., [chance(k, 6), 0.35, chance(k, 7)]);
             }
         }
-        // Each time another bird has walked over it.
-        self.things.push(Thing {
-            seed: [chance(self.now.stop, 65), 0.5, 0.5],
-            ..flat(l.drift, up)
-        });
+        self.things.push(flat(l.drift, up));
     }
 
     /// Whether there is room for one more there, among its own closer than among others.
     fn room(&mut self, at: Vec3, wide: f32, apart: f32, slot: u64) -> bool {
         let free = self.taken.iter().all(|(other, reach, troop)| {
-            let near = if *troop == slot { 0.4 * apart } else { 1.05 };
+            let near = if *troop == slot { 0.55 * apart } else { 1.05 };
             at.distance(*other) > near * (wide + reach)
         });
         if free {
@@ -1148,8 +1146,10 @@ impl Scatter<'_> {
                 }
                 let sunk = if kind.body == Body::Ball { 0.08 } else { 0.04 };
                 let at = at - Vec3::Y * sunk;
-                let turned = upright((up(x, away) * 0.3 + Vec3::Y).normalize(), c(57) * TAU);
-                self.put(shape, at, turned, scale, seed);
+                // None stands quite straight.
+                let lean = vec3(c(59) - 0.5, 0., c(63) - 0.5) * 0.45;
+                let stands = (up(x, away) * 0.3 + Vec3::Y + lean).normalize();
+                self.put(shape, at, upright(stands, c(57) * TAU), scale, seed);
             }
         }
     }

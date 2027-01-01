@@ -14,7 +14,7 @@ void main() {
  if(before<=0.0) discard;
  vec3 n=normalize(Faces),v=normalize(At-Eye); bool behind=dot(n,v)>0.0; if(behind) n=-n;
  Blade b=blade(On,Seed.y);
- vec3 c=just_fallen(Seed.x,b.blot.x)*(0.45+0.8*b.speck.x),through;
+ vec3 c=just_fallen(Seed.x,b.blot.x)*(0.72+0.26*b.speck.x),through;
  veined(b,behind,0.65,c,through);
  float up=0.5+0.5*n.y;
  vec3 sky=Above*(0.30+0.75*up),low=Above*vec3(0.16,0.13,0.08);

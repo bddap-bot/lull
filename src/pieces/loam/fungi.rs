@@ -786,6 +786,10 @@ fn cup(old: f32, seed: u64) -> Shape {
 
 fn ball(old: f32, seed: u64) -> Shape {
     let k = seed as f32 * 2.3;
+    let own = 17. * chance(seed, 80);
+    let broad = 0.92 + 0.16 * chance(seed, 81);
+    let tall = 0.78 + 0.24 * chance(seed, 82);
+    let lean = chance(seed, 83) - 0.5;
     let mut shape = Shape::lathe(
         Stuff::Cap,
         40,
@@ -802,7 +806,14 @@ fn ball(old: f32, seed: u64) -> Shape {
                 + 0.05 * (fractal(u * 4. + k, v * 4., 2) - 0.5);
             // The pore old ones open.
             let pore = -0.35 * old * (-(v / 0.05).powi(2)).exp();
-            vec3(p.x * spines, p.y + pore, -p.z * spines)
+            // None is a ball: each is pressed and dented its own way.
+            let lump = |k: f32| noise(p.x * 1.3 + own + k, p.z * 1.3 + p.y * 1.1 + k * 3.) - 0.5;
+            let wide = spines * (1. + 0.34 * lump(0.));
+            vec3(
+                p.x * wide * broad + 0.16 * lean * p.y,
+                p.y * tall + pore + 0.22 * lump(40.) * (1. - v),
+                -p.z * wide / broad,
+            )
         },
     );
     shape.round();

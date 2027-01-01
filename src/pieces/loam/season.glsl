@@ -41,8 +41,8 @@ vec3 just_fallen(float hue,float blot) {
 // Its rib and veins, and the noise it is blotched with.
 struct Blade { vec2 blot,speck; float rib,vein; };
 Blade blade(vec2 on,float own) {
- float mid=abs(on.x-0.5)*2.0,line=abs(fract(on.y*11.0-mid*3.2)-0.5)*2.0;
- return Blade(fractal3(vec3(on*vec2(3,5),own*31.0)),fractal3(vec3(on*vec2(14,24),own*17.0)),1.0-smoothstep(0.0,0.05,mid),smoothstep(0.80,0.98,line)*(1.0-0.5*mid));
+ float mid=abs(on.x-0.5)*2.0,line=abs(fract(on.y*11.0-mid*3.2+0.35*(noise3(vec3(on*vec2(7,9),own*23.0)).x-0.5))-0.5)*2.0;
+ return Blade(fractal3(vec3(on*vec2(3,5),own*31.0)),noise3(vec3(on*vec2(9,14),own*17.0)),1.0-smoothstep(0.0,0.05,mid),smoothstep(0.80,0.98,line)*(1.0-0.5*mid));
 }
 // What this side of it throws back and what it lets through, of which there is less the older it is.
 void veined(Blade b,bool behind,float thin,inout vec3 color,out vec3 through) {

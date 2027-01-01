@@ -24,6 +24,8 @@ pub enum Stuff {
     Bracket = 13,
     Wart = 14,
     Bell = 15,
+    /// A leaflet of sorrel.
+    Heart = 16,
     /// Not solid: rays go on through it.
     Water = 100,
 }
@@ -49,6 +51,12 @@ pub struct Shape {
 }
 
 impl Shape {
+    /// Of wood that never had a rind, or lost it.
+    pub fn bare(mut self) -> Self {
+        self.points.iter_mut().for_each(|p| p.on[1] = 1.);
+        self
+    }
+
     /// A sheet of `across` by `along` cells, each point told by where it lies in 0..1.
     pub fn sheet(
         stuff: Stuff,

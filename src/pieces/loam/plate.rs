@@ -220,8 +220,8 @@ impl Darkroom {
         let turns = self.turns as f32;
         // The crowns' light comes from everywhere and is the noisiest; what the mirror has is
         // seen through ripples.
-        let noisy = [1.1, 0.7, 1.2, 0.8, 4.][layer];
-        let unlike = noisy / turns.sqrt() / (1 << pass) as f32;
+        let noisy = [1.6, 0.7, 1.2, 0.8, 4.][layer];
+        let unlike = noisy / turns.sqrt() / 1.5_f32.powi(pass as i32);
         let told: [f32; 15] = uniforms(&[
             &[to.size.0 as f32, to.size.1 as f32],
             &[turns, turns, turns, (layer == 1) as u32 as f32],

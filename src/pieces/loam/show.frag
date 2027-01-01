@@ -46,7 +46,7 @@ float spread(sampler2D from,vec2 at) {
 vec4 sunned(sampler2D from,sampler2D sun,vec2 at) {
  vec4 here=texture2D(from,at); float wide=spread(from,at),sum=texture2D(sun,at).a,mixed=here.a;
  for(int k=0;k<8;k++) {
-  float turn=float(k)*2.39996; vec2 off=vec2(cos(turn),sin(turn))*wide*sqrt((float(k)+1.0)/9.0);
+  float turn=float(k)*2.4; vec2 off=vec2(cos(turn),sin(turn))*wide*sqrt((float(k)+1.0)/9.0);
   sum+=texture2D(sun,at+off/Size).a;
   if(k<4) mixed+=texture2D(from,at+off*1.4/Size).a;
  }
@@ -54,10 +54,11 @@ vec4 sunned(sampler2D from,sampler2D sun,vec2 at) {
 }
 
 // The creek is drawn with one look through each pixel, so a glint thinner than that is a broken line.
-vec3 creek(sampler2D from,vec2 at) {
- vec3 here=texture2D(from,at).rgb,round_=vec3(0); float off=clamp(Size.y/2160.0,0.5,0.75);
- for(int k=0;k<4;k++) round_+=0.25*texture2D(from,at+vec2(mod(float(k),2.0)<0.5?-off:off,k<2?-off:off)/Size).rgb;
- return mix(min(here,round_*1.5+0.01),round_,0.75);
+// The lens blurs it too.
+vec3 creek(sampler2D from,vec2 at,float far) {
+ vec3 here=texture2D(from,at).rgb,round_=vec3(0); float wide=blur(far,Lens,Size.y),off=max(clamp(Size.y/2160.0,0.5,0.75)*1.4,0.7*wide);
+ for(int k=0;k<8;k++) { float turn=float(k)*2.4; round_+=0.125*texture2D(from,at+vec2(cos(turn),sin(turn))*off*(k<4?0.55:1.0)/Size).rgb; }
+ return mix(min(here,round_*1.5+0.01),round_,0.75+0.15*smoothstep(1.0,4.0,wide));
 }
 
 vec3 light(vec4 sky,vec4 lit,vec3 stream,vec3 d,vec3 toward,vec3 sunlight,vec3 above,float mist,float grainy,vec4 flying) {
@@ -96,7 +97,7 @@ void main() {
  vec3 d=normalize(Ahead+Right*on.x+Up*on.y);
  float speck=hash(gl_FragCoord.xy+fract(Time*7.13)*vec2(191.0,83.0));
  vec4 flying=texture2D(Flying,at);
- vec3 c=light(texture2D(Sky,at),sunned(Lit,Stream,at),creek(Stream,at),d,Sun,Sunlight,Above,Air.x,speck,flying)*Air.y;
+ vec3 c=light(texture2D(Sky,at),sunned(Lit,Stream,at),creek(Stream,at,far(Lit,at)),d,Sun,Sunlight,Above,Air.x,speck,flying)*Air.y;
 #ifdef PASSING
  float gone=Passed.y;
  if(Passed.z>1.5) {
@@ -112,7 +113,7 @@ void main() {
  }
  if(gone<1.0) {
   vec2 was=0.5+(At-0.5)*Crop.zw;
-  vec3 a=light(texture2D(SkyA,was),sunned(LitA,StreamA,was),creek(StreamA,was),d,SunA,SunlightA,AboveA,AirA.x,speck,flying);
+  vec3 a=light(texture2D(SkyA,was),sunned(LitA,StreamA,was),creek(StreamA,was,far(LitA,was)),d,SunA,SunlightA,AboveA,AirA.x,speck,flying);
   c=mix(a*AirA.y,c,gone);
  }
 #endif
