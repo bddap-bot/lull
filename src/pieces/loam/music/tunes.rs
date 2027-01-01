@@ -1,5 +1,5 @@
 //! What there is to play: how the guitar is tuned through the year, the grips each tuning offers,
-//! the ways through them, the phrase all of it comes back to, and the turns of a melody.
+//! the ways through them, the phrase that now and then comes back, and the turns of a melody.
 use Way::{Drawn, Grace, Pick, Slur};
 
 /// Where the left hand holds the strings, from the lowest; one it leaves out is below zero.
@@ -33,6 +33,11 @@ pub struct Phrase {
     /// The grip under each bar.
     pub over: [usize; 2],
 }
+impl Phrase {
+    pub fn pitches<'a>(&'a self, open: &'a [i8; 6]) -> impl Iterator<Item = i8> + 'a {
+        self.notes.iter().map(|note| open[note.1] + note.2)
+    }
+}
 const fn phrase(over: [usize; 2], notes: &'static [(f32, usize, i8, Way)]) -> Phrase {
     Phrase { notes, over }
 }
@@ -45,7 +50,7 @@ pub struct Tuning {
     pub theme: [Phrase; 2],
     /// The same on the thick strings.
     pub low: [Phrase; 2],
-    /// What else the fingers find there.
+    /// What else the fingers know there.
     pub asides: &'static [Phrase],
     /// The notes a melody passes through, up from the lowest string's octave.
     pub scale: &'static [i8],
@@ -288,6 +293,24 @@ pub const THREES: [&[Turn]; 9] = [
     &[(0., 1), (0.5, 2), (1., 1), (3., -1), (5., 0)],
 ];
 
+/// When the notes of one bar of four come, and of one of three.
+pub const RHYTHMS_IN_FOUR: [&[f32]; 7] = [
+    &[0., 1.5],
+    &[0., 0.5, 1.],
+    &[0., 1., 1.5],
+    &[0.5, 1., 2.],
+    &[0., 3.],
+    &[1., 1.5, 2.],
+    &[0., 2., 2.5],
+];
+pub const RHYTHMS_IN_THREE: [&[f32]; 5] = [
+    &[0., 2.],
+    &[0., 0.5, 1.],
+    &[0., 1., 2.],
+    &[1., 2.],
+    &[0., 1.5, 2.],
+];
+
 /// The same beat where a bar has three.
 pub fn waltzed(beat: f32) -> f32 {
     const BAR: [f32; 8] = [0., 0.5, 1., 1., 2., 2.5, 2.5, 2.5];
@@ -301,10 +324,7 @@ mod tests {
     #[test]
     fn the_phrase_is_the_same_tune_in_every_tuning_and_an_octave_down() {
         for tuning in &TUNINGS {
-            let pitches = |phrase: &Phrase| -> Vec<i8> {
-                let notes = phrase.notes.iter();
-                notes.map(|note| tuning.open[note.1] + note.2).collect()
-            };
+            let pitches = |phrase: &Phrase| phrase.pitches(&tuning.open).collect::<Vec<_>>();
             for (high, low) in tuning.theme.iter().zip(&tuning.low) {
                 let (high, low) = (pitches(high), pitches(low));
                 let home = high[2];

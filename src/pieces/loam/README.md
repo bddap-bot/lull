@@ -105,26 +105,48 @@ of its swing to the box and the other strings, so that no two partials die away 
 modes of the box answer the pull on the bridge, each its own way in each ear, and a small wooden
 room (`room.rs`) answers them.
 
-**The hands** (`player.rs`) are heard as much as the strings. The thumb keeps time under the tune
-through nearly every line, though through fewer in winter, brushes the thin strings after the beat,
-and walks up to the next chord. Where little is played it goes on under the tune, barely touching
-the strings. It mostly stops the bass string it leaves. Thumb and fingers each strike the strings at
-a place and an angle that wander through a line; a soft stroke is dark and a hard one rings. Skin
-drags over the string, the flesh lets go, and the nail a moment after. The left hand hammers on,
-pulls off, slides, shakes, and squeaks along the wound strings when it changes grip. A finger often
-settles early on a string that still rings, and is heard to. The pace wanders, leans into the middle
-of a line and holds back at its end; a far grip comes late; about one line in six has a note that
-goes wrong.
+**The hands** (`player.rs`) are heard as much as the strings. Under most melodies the thumb keeps
+time, though less in winter, brushes the thin strings after the beat, and walks up to the next
+chord. Where little is played there it goes on, barely touching the strings. It mostly stops the
+bass string it leaves. Thumb and fingers each strike the strings at a place and an angle that wander
+through a line; a soft stroke is dark and a hard one rings. Skin drags over the string, the flesh
+lets go, and the nail a moment after. The left hand hammers on, pulls off, slides, shakes, and
+squeaks along the wound strings when it changes grip. A finger often settles early on a string that
+still rings, and is heard to. The pace wanders, leans into the middle of a line and holds back at
+its end; a far grip comes late; about one line in six has a note that goes wrong.
 
-**The tune** (`tunes.rs`) comes back to one phrase all year: two steps up to a home note that is
-held, a leap over it, and a fall. After each jump it returns slowly on the thick strings, and it
-closes every stop. In between the player finds other phrases that lie well in the tuning, chords
-alone, harmonics, or a melody made up from the season. The phrases are written as tablature: beat,
-string from the lowest, fret, and how the note is come by; `waltzed` fits them to bars of three.
-Tuning, capo, meter and the order of things come from the season and the stop's own number. It goes
-by in lines of four bars, some of which say only the second half, never the same twice. One answers
-another in the same breath or lets it ring for a good while, and the last chord of the last line
-rings over the jump.
+**The tune** goes by in lines of four bars, some of which say only the second half, never the same
+twice. One answers another in the same breath or lets it ring for a good while, and the last chord
+of the last line rings over the jump.
+
+Most lines wander. One phrase belongs to the whole year: two steps up to a home note that is held, a
+leap over it, and a fall. It is played plainly but seldom, at one stop of each season, where it
+comes early and is what the stop closes on. The other stops close on a few notes that come down to
+the home chord. No other line plays the three notes the phrase begins with (`avoid` in `player.rs`).
+After the phrase, something answers it or sets out from it; otherwise no two lines running are of one
+kind. The kinds (`Part`), and how much there is of each round the year (`STRAYS`):
+
+| | what it is | mostly in |
+|---|---|---|
+| `Astray` | sets out with a few notes of the phrase and goes elsewhere | all year |
+| `Answer` | comes down where the phrase would go up | fall |
+| `High` | two strings a third or a sixth apart, far up the neck, over an open one | summer, early fall |
+| `Idle` | the fingers go round on three strings, later each time, until they stop | thaw, summer, winter |
+| `Alone` | a few long notes by themselves | late fall, winter, summer |
+| `Roll` | the fingers roll over a chord in threes and twos | thaw, spring |
+| `Away` | a melody made up of turns | spring, fall |
+| `Aside` | another phrase that lies well in the tuning, and loses its way | all year, less in winter |
+| `Low` | the melody on the thick strings, chords after it | fall, winter |
+| `Bare` | chords alone | all year, more in winter |
+| `Chimes` | harmonics, then a chord | winter, thaw |
+
+Each stop leans to some of these more than others. Many of the melodies grow out of one short bar,
+which is played again some steps of the scale higher or lower, with a bar left empty or cut short.
+
+What the player knows is in `tunes.rs`: the tunings, their chords, and the phrases, written as
+tablature: beat, string from the lowest, fret, and how the note is come by. `waltzed` fits them to
+bars of three. Tuning, capo, meter and the order of things come from the season and the stop's own
+number.
 
 | | tuning | how it is played |
 |---|---|---|
