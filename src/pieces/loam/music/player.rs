@@ -2107,8 +2107,8 @@ mod tests {
         };
         let slides = [
             (2., 2, 0., How::Pick),
-            (4., 2, 2., How::Glass(1.)),
-            (6., 2, 5., How::Glass(0.)),
+            (5., 2, 2., How::Glass(1.)),
+            (8., 2, 5., How::Glass(0.)),
         ];
         let here = [
             all(slow),
