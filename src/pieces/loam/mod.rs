@@ -508,6 +508,8 @@ const vec3 WATER_LOW=vec3({:?},{:?},{:?});
 const float WATER_FINE={:?};
 const float END={:?};
 const float STEPS={:?};
+const float OVER={:?};
+const float SLACK={:?};
 const float WATER={:?};
 const float SOIL={:?},BARK={:?},ROCK={:?},SNOW={:?};
 const float CAP={:?},GILL={:?},STEM={:?},BRACKET={:?},WART={:?};
@@ -531,6 +533,8 @@ float wetline(vec3 p) {{ return level(-p.z); }}
             1. / water.measure.step,
             scene::END,
             scene::STEPS,
+            scene::OVER,
+            scene::SLACK,
             Stuff::Water.told(),
             Stuff::Soil.told(),
             Stuff::Bark.told(),

@@ -38,7 +38,9 @@ void walk(vec3 o,vec3 d,float far,bool any,float at,bool alone) {
     continue;
    }
    vec3 low=floor(a.xyz/(STEPS+1.0)),high=a.xyz-low*(STEPS+1.0);
-   vec3 p=(low-oo)*inv,q=(high-oo)*inv,lo=min(p,q),hi=max(p,q);
+   // Of the scene's own boxes none has to close with another.
+   float over=within?OVER:0.0;
+   vec3 p=(low-over-oo)*inv,q=(high+over-oo)*inv,lo=min(p,q),hi=max(p,q);
    if(max(max(lo.x,lo.y),max(lo.z,0.0))>min(min(hi.x,hi.y),min(hi.z,T))) { at=a.w<0.0?at+1.0:a.w; continue; }
    at+=1.0;
    if(a.w<0.0) { leaf=-a.w; break; }
@@ -69,7 +71,7 @@ void walk(vec3 o,vec3 d,float far,bool any,float at,bool alone) {
    vec3 e=fetch(Faces,face+1.0,FACE_ROWS).xyz,f=fetch(Faces,face+2.0,FACE_ROWS).xyz;
    vec3 h=cross(dd,f),s=oo-g.xyz,r=cross(s,e);
    float over=1.0/dot(e,h),u=dot(s,h)*over,w=dot(dd,r)*over,t=dot(f,r)*over;
-   if(u>=0.0&&w>=0.0&&u+w<=1.0&&t>0.0&&t<T) { T=t; Face=first+float(k); Thing=thing; Bary=vec2(u,w); }
+   if(u>=-SLACK&&w>=-SLACK&&u+w<=1.0+SLACK&&t>0.0&&t<T) { T=t; Face=first+float(k); Thing=thing; Bary=max(vec2(u,w),0.0); Bary/=max(1.0,Bary.x+Bary.y); }
   }
   if(any&&Face>=0.0) return;
  }

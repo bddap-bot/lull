@@ -186,7 +186,7 @@ Met met(vec3 o,vec3 d) {
   m.through=m.color*0.55*vec3(1.15,0.85,0.55)*smoothstep(0.1,0.9,edge);
   // Crumbs of what they pushed up through cling to the top.
   vec2 crumb=cells(local.xz*7.0+seed.z*17.0+1.1*(noise3(local*11.0+seed.z*3.0)-0.5));
-  float dirt=step(crumb.y,0.34*(1.0-edge))*(1.0-smoothstep(0.0,0.07,crumb.x-0.05-0.16*fract(crumb.y*173.0)+0.22*(pore.y-0.5)));
+  float dirt=step(crumb.y,0.30*(1.0-edge))*(1.0-smoothstep(0.0,0.07,crumb.x-0.03-0.10*fract(crumb.y*173.0)+0.22*(pore.y-0.5)));
   m.color=mix(m.color,mix(vec3(0.045,0.030,0.020),vec3(0.15,0.095,0.050),fract(crumb.y*41.0)),dirt); m.through*=1.0-dirt;
   n=bump(n,slope(local,5.0),0.08); n=bump(n,slope(local,17.0),0.03);
   m.gloss=(0.6*tint.a+0.18*wet)*(0.55+0.9*h.x)*(1.0-dirt); m.rough=mix(0.44,0.20,min(1.0,tint.a+0.4*wet));

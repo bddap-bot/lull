@@ -57,6 +57,10 @@ fn folded(n: Vec3) -> f32 {
 pub const STEPS: f32 = 4095.;
 /// The most triangles in one box.
 pub const MOST: usize = 2;
+/// How far over its edges a box within a shape reaches, in steps, and a triangle, of its sides:
+/// a ray on the line between two may slip through both.
+pub const OVER: f32 = 0.25;
+pub const SLACK: f32 = 1e-4;
 /// Marks where a tree ends; no other node tells this.
 pub const END: f32 = -0.5;
 
@@ -1381,6 +1385,7 @@ pub struct Told {
 pub mod tests {
     use super::super::stream;
     use super::*;
+    use macroquad::prelude::Vec4;
     use std::future::Future;
     use std::task::{Context, Poll, Waker};
 
@@ -1489,6 +1494,66 @@ pub mod tests {
                 "{at:?} {old}"
             );
         }
+    }
+
+    /// As `walk.glsl` goes through one shape, with numbers as fine as a card's: whether it meets it.
+    fn met(texels: &Texels, root: usize, o: Vec3, d: Vec3) -> bool {
+        let texel = |of: &[f32], i: usize| Vec4::from_slice(&of[i * 4..]);
+        let inv = 1. / d;
+        let mut at = root;
+        loop {
+            let a = texel(&texels.nodes, at);
+            if a.w == END {
+                return false;
+            }
+            let both = a.truncate();
+            let low = (both / (STEPS + 1.)).floor();
+            let high = both - low * (STEPS + 1.);
+            let (p, q) = ((low - OVER - o) * inv, (high + OVER - o) * inv);
+            if p.min(q).max_element().max(0.) > p.max(q).min_element() {
+                at = if a.w < 0. { at + 1 } else { a.w as usize };
+                continue;
+            }
+            at += 1;
+            if a.w >= 0. {
+                continue;
+            }
+            let held = -a.w as usize;
+            for face in held / 8..held / 8 + held % 8 {
+                let [g, e, f] = [0, 1, 2].map(|k| texel(&texels.faces, face * 4 + k).truncate());
+                let h = d.cross(f);
+                let s = o - g;
+                let r = s.cross(e);
+                let over = 1. / e.dot(h);
+                let (u, w, t) = (s.dot(h) * over, d.dot(r) * over, f.dot(r) * over);
+                if u.min(w) >= -SLACK && u + w <= 1. + SLACK && t > 0. {
+                    return true;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn no_ray_slips_through_the_water() {
+        let (library, texels) = made();
+        let Kept { root, measure, .. } = library.shapes[library.water];
+        let missed: Vec<_> = (0..60_000)
+            .map(|i| 5. + 30. * i as f32 / 60_000.)
+            .filter(|away| {
+                let to = vec3(course(*away) + 0.1, level(*away), -away) - EYE;
+                let (o, d) = (
+                    (EYE - measure.low) / measure.step,
+                    to.normalize() / measure.step,
+                );
+                !met(texels, root as usize, o, d)
+            })
+            .collect();
+        assert!(
+            missed.is_empty(),
+            "{}: {:?}",
+            missed.len(),
+            &missed[..missed.len().min(20)]
+        );
     }
 
     #[test]
