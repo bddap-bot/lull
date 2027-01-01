@@ -50,7 +50,10 @@ Artistic license: the smoke is a sheet that leans down the world, its speed is h
 
 ## Sound
 
-All of it is synthesized. The fire's roar lies low under the rest and swells every twenty
-seconds or so, never to a beat; its twigs tick as hard as the picture burns. A crack throws up sparks, is heard 1.6 s later, since the island is 556 m
-away, and the louder ones come back from the ground overhead after 11.9 s. Water knocks
-under the boat, and bowed strings change chord with each sixth of a turn.
+A low roar swells irregularly over tens of seconds. Only the stronger bursts of sparks
+carry across the 556 m of water. Their softened reports arrive after 1.6 s with a close
+reflection from the lake. The loudest return from the ground overhead after 11.9 s.
+
+Above the water, divided strings pass a falling three-note line between registers.
+Five unequal phrases lead from D minor through F and B flat to an open fifth on D.
+On later statements the line can turn around, change octave or lose an inner part.

@@ -1,6 +1,5 @@
-//! What is heard afloat in the hollow world: the fire's roar, its cracks and their echo from the
-//! ground overhead, water under the boat, and a slow chord for each sixth of a turn.
-use crate::ember_state::{angular_speed, blaze, FIRE, RADIUS};
+//! Across the lake, with a slow air for divided strings.
+use crate::ember_state::{FIRE, RADIUS};
 use crate::rest::rest;
 use crate::synth::{ears, ease, meet, rounded, Band, Random};
 use crate::voice::{Cue, Voiced};
@@ -24,43 +23,144 @@ pub fn return_delay() -> f64 {
 const CEILING: f32 = 0.6;
 
 pub const LOOP: f32 = 17.;
-pub const CHORDS: usize = 6;
+
 pub const CRACKS: usize = 9;
 pub const LAPS: usize = 6;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Voice {
     /// Goes round without a seam.
     Roar,
-    /// Goes round too: the small dry ticking of twigs.
+    /// Goes round too: a soft rustle behind the flame.
     Sizzle,
     Crack(usize),
     /// The same crack, from two kilometres overhead.
     Echo(usize),
     Lap(usize),
-    /// Bowed strings, one chord to each of the six windows' panes.
-    Chord(usize),
+    Bow(u8),
+    Solo(u8),
 }
 
 pub fn voices() -> impl Iterator<Item = Voice> {
     [Voice::Roar, Voice::Sizzle]
         .into_iter()
+        .chain(HELD.iter().copied().map(Voice::Bow))
+        .chain(LINE.iter().copied().map(Voice::Solo))
         .chain((0..LAPS).map(Voice::Lap))
         .chain((0..CRACKS).flat_map(|i| [Voice::Crack(i), Voice::Echo(i)]))
-        .chain((0..CHORDS).map(Voice::Chord))
 }
 
-/// Of each chord: a low root, then three voices that move by a step or stay.
-const HARMONY: [[i32; 4]; CHORDS] = [
-    [38, 57, 65, 69], // D minor
-    [34, 58, 65, 70], // B flat
-    [41, 57, 65, 72], // F
-    [36, 60, 64, 72], // C
-    [43, 58, 62, 70], // G minor
-    [33, 57, 64, 69], // A, open
+/// Seconds to the next bass entry, three sustained parts, and a cantilena.
+/// A zero leaves that place in the line unplayed.
+struct Bar(u8, [u8; 3], [u8; 3]);
+
+const BARS: &[Bar] = &[
+    // D minor. F–E–D falls twice, the second time into the relative major.
+    Bar(11, [38, 57, 65], [77, 76, 74]),
+    Bar(10, [36, 57, 64], [72, 0, 69]),
+    Bar(12, [34, 57, 62], [65, 64, 62]),
+    Bar(10, [33, 55, 60], [0, 64, 67]),
+    Bar(17, [41, 57, 60], [69, 0, 0]),
+    // A rising answer in the tenor. The bass slips back under it.
+    Bar(10, [43, 58, 62], [55, 57, 58]),
+    Bar(9, [41, 58, 62], [0, 60, 62]),
+    Bar(12, [40, 55, 62], [64, 65, 67]),
+    Bar(11, [33, 55, 61], [70, 69, 67]),
+    Bar(10, [38, 57, 65], [65, 64, 62]),
+    Bar(16, [36, 57, 64], [0, 0, 0]),
+    // Turn towards B flat through F7. Hold the ninth across the change.
+    Bar(11, [41, 57, 63], [72, 0, 69]),
+    Bar(12, [34, 53, 62], [72, 70, 69]),
+    Bar(9, [38, 58, 65], [0, 67, 65]),
+    Bar(10, [43, 58, 62], [62, 64, 65]),
+    Bar(10, [36, 55, 64], [67, 0, 70]),
+    Bar(11, [41, 57, 65], [69, 72, 76]),
+    Bar(18, [34, 57, 62], [77, 76, 74]),
+    // Thin to two parts. The cell is stretched across three bass notes.
+    Bar(10, [43, 58, 0], [65, 0, 0]),
+    Bar(12, [40, 55, 0], [0, 64, 0]),
+    Bar(10, [33, 55, 0], [0, 0, 62]),
+    Bar(15, [33, 55, 61], [0, 0, 0]),
+    // Deceptive return. Recover the opening register over a D pedal.
+    Bar(12, [34, 53, 62], [62, 65, 69]),
+    Bar(10, [36, 55, 64], [67, 69, 72]),
+    Bar(11, [38, 57, 65], [74, 0, 72]),
+    Bar(10, [38, 58, 65], [70, 69, 67]),
+    Bar(12, [38, 58, 62], [0, 67, 70]),
+    Bar(10, [33, 57, 64], [74, 73, 69]),
+    Bar(13, [38, 57, 65], [65, 64, 62]),
+    Bar(19, [38, 57, 0], [0, 0, 0]),
 ];
-/// Seconds a chord sounds, longer than the sixth of a turn, so that it overlaps the next.
-pub const CHORD: f32 = 15.;
+
+const HELD: &[u8] = &[
+    38, 57, 65, 36, 64, 34, 62, 33, 55, 60, 41, 43, 58, 40, 61, 63, 53,
+];
+const LINE: &[u8] = &[
+    77, 76, 74, 72, 69, 65, 64, 62, 67, 55, 57, 58, 60, 70, 73, 61,
+];
+
+struct Music {
+    bar: usize,
+    next: f64,
+}
+
+impl Music {
+    fn advance(&mut self, seconds: f64, coming: &mut Vec<(f64, Cue<Voice>)>) {
+        if seconds < self.next {
+            return;
+        }
+        let Bar(length, mut parts, mut line) = BARS[self.bar % BARS.len()];
+        let verse = self.bar / BARS.len();
+        // Pass the tune down an octave on later statements, then answer
+        // in the opposite direction. Let the inner player sit out some returns.
+        let mut shape = Random::new(self.bar as u32 ^ 0x8af3);
+        if verse > 0 {
+            if parts[2] != 0 && shape.share() < 0.28 {
+                parts[1] = 0;
+            }
+            if (verse + self.bar / 3) % 3 == 1 && line.iter().all(|&n| n == 0 || n >= 67) {
+                for note in &mut line {
+                    *note = note.saturating_sub(12);
+                }
+            }
+            if (verse + self.bar / 2) % 3 == 2 {
+                line.reverse();
+            }
+        }
+        let arc = shape.range(0.80, 0.99);
+        for (i, note) in parts.into_iter().enumerate() {
+            if note != 0 {
+                coming.push((
+                    self.next + i as f64 * 0.37,
+                    Cue {
+                        voice: Voice::Bow(note),
+                        volume: arc,
+                    },
+                ));
+            }
+        }
+        let stretch = shape.range(0.27, 0.36) * length.min(12) as f32;
+        for (i, note) in line.into_iter().enumerate() {
+            if note != 0 {
+                let offset = shape.range(0.85, 1.55) + i as f32 * stretch;
+                coming.push((
+                    self.next + offset as f64,
+                    Cue {
+                        voice: Voice::Solo(note),
+                        volume: arc * [1., 0.73, 0.86][i],
+                    },
+                ));
+            }
+        }
+        self.next += length as f64
+            + if verse == 0 {
+                0.
+            } else {
+                shape.range(-0.55, 1.25) as f64
+            };
+        self.bar += 1;
+    }
+}
 
 impl Voiced for Voice {
     fn goes_round(self) -> bool {
@@ -94,12 +194,13 @@ impl Voice {
                             *x = 1.5 * low + 0.36 * body + 0.05 * air;
                             *x *= if k == 0 { 1.24 } else { 0.84 };
                         } else {
-                            if random.share() < 23. / rate {
+                            if random.share() < 1.4 / rate {
                                 tick[k] = random.range(0.2, 1.).powi(3);
                             }
-                            tick[k] *= 1. - 900. / rate;
-                            let (_, dry) = ticks[k].through(noise * tick[k], 2900., 0.9, rate);
-                            *x = rounded(dry * if k == 0 { 1.9 } else { 1.2 }, CEILING);
+                            tick[k] *= 1. - 100. / rate;
+                            let (_, dry) = ticks[k].through(noise * tick[k], 740., 0.65, rate);
+                            let (soft, _) = rings[k][0].through(dry, 1100., 0.7, rate);
+                            *x = soft * if k == 0 { 1.15 } else { 0.9 };
                         }
                     }
                 }
@@ -112,7 +213,7 @@ impl Voice {
                 let lasting = 0.35 + 0.1 * which as f32;
                 let tail = if far { 3.6 } else { 0.5 };
                 let mut frames = vec![[0.; 2]; ((lasting + tail) * rate) as usize];
-                let snaps = 3 + which * 2;
+                let snaps = 1 + which / 3;
                 for snap in 0..snaps {
                     rest().await;
                     let at = if snap == 0 {
@@ -125,7 +226,7 @@ impl Voice {
                     } else {
                         random.range(0.08, 0.5)
                     };
-                    let pitch = random.range(700., 2600.);
+                    let pitch = random.range(370., 830.);
                     let sides = ears(random.range(-0.62, -0.16));
                     let mut ring = Band::default();
                     let first = (at * rate) as usize;
@@ -136,17 +237,24 @@ impl Voice {
                         .enumerate()
                     {
                         let t = i as f32 / rate;
-                        let burst = random.range(-1., 1.) * (-t * 420.).exp()
+                        let burst = random.range(-1., 1.) * ease(t / 0.006) * (-t * 95.).exp()
                             + 0.25 * (-t * 90.).exp() * (TAU * 170. * t).sin();
-                        let (low, about) = ring.through(burst, pitch, 2.2, rate);
+                        let (low, about) = ring.through(burst, pitch, 0.85, rate);
                         let end = 1. - t / 0.09;
                         for k in 0..2 {
                             frame[k] += (1.6 * about + 1.4 * low) * loud * sides[k] * end;
                         }
                     }
                 }
-                for x in frames.iter_mut().flatten() {
-                    *x = rounded(*x, CEILING);
+                // Roll off the leading edge and fold in a close reflection off the lake.
+                let mut air = [Band::default(); 2];
+                let lag = (rate * 0.001) as usize;
+                for i in 0..frames.len() {
+                    for k in 0..2 {
+                        let (soft, _) = air[k].through(frames[i][k], 980., 0.65, rate);
+                        let reflection = if i >= lag { frames[i - lag][k] } else { 0. };
+                        frames[i][k] = rounded(soft + 0.32 * reflection, CEILING);
+                    }
                 }
                 if far {
                     // The curve of the ground gathers it again from everywhere at nearly one time.
@@ -223,55 +331,72 @@ impl Voice {
                 }
                 frames
             }
-            Voice::Chord(which) => {
-                let mut frames = vec![[0.; 2]; (CHORD * rate) as usize];
-                for (voice, note) in HARMONY[which].into_iter().enumerate() {
-                    let mut random = Random::new((which * 8 + voice) as u32 + 900);
-                    let pitch = 440. * 2_f32.powf((note as f32 - 69.) / 12.);
-                    // Two players to a part, a little apart in pitch and place.
-                    for player in 0..2 {
-                        let sides = ears(-0.5 + 0.33 * voice as f32 + 0.22 * player as f32);
-                        let tuned = pitch * (1. + random.range(-0.0016, 0.0016));
-                        let [enter, vibrato, turn] = [
-                            random.range(0., 1.1),
-                            random.range(4.3, 5.4),
-                            random.range(0., TAU),
-                        ];
-                        let loud = if voice == 0 { 0.070 } else { 0.043 };
-                        let mut phase = random.share();
-                        let mut held = [0_f32; 2];
-                        for (i, frame) in frames.iter_mut().enumerate() {
-                            if i % 2048 == 0 {
-                                rest().await;
-                            }
-                            let t = i as f32 / rate - enter;
-                            let left = CHORD - 0.02 - i as f32 / rate;
-                            if t < 0. || left < 0. {
-                                continue;
-                            }
-                            let swell = ease(t / 4.6) * ease(left / 5.8);
-                            let shake = 1.
-                                + 0.0022 * ease((t - 1.5) / 3.) * (TAU * vibrato * t + turn).sin();
-                            let step = tuned * shake / rate;
-                            phase = (phase + step).fract();
-                            // A bowed string slips once a cycle; rounding the slip keeps it from
-                            // folding back over the highest pitch.
-                            let mut saw = 2. * phase - 1.;
-                            if phase < step {
-                                let u = phase / step;
-                                saw -= 2. * u - u * u - 1.;
-                            } else if phase > 1. - step {
-                                let u = (phase - 1.) / step;
-                                saw -= u * u + 2. * u + 1.;
-                            }
-                            // More bow, more edge.
-                            let open =
-                                (TAU * (240. + pitch * 1.3 + 520. * swell * swell) / rate).min(0.9);
-                            held[0] += (saw - held[0]) * open;
-                            held[1] += (held[0] - held[1]) * open;
-                            for k in 0..2 {
-                                frame[k] += held[1] * swell * loud * sides[k];
-                            }
+            Voice::Bow(note) | Voice::Solo(note) => {
+                let solo = matches!(self, Voice::Solo(_));
+                let length = if solo { 6.2 } else { 14. };
+                let mut frames = vec![[0.; 2]; (length * rate) as usize];
+                let mut random = Random::new(note as u32 + if solo { 600 } else { 900 });
+                let pitch = 440. * 2_f32.powf((note as f32 - 69.) / 12.);
+                // Two players to a part, a little apart in pitch and place.
+                for player in 0..2 {
+                    let place = if solo {
+                        0.32
+                    } else if note < 50 {
+                        -0.46
+                    } else {
+                        -0.1
+                    };
+                    let sides = ears(place + 0.24 * player as f32);
+                    let tuned = pitch * (1. + random.range(-0.0016, 0.0016));
+                    let [enter, vibrato, turn] = [
+                        random.range(0., 0.28),
+                        random.range(4.3, 5.4),
+                        random.range(0., TAU),
+                    ];
+                    let loud = if solo {
+                        0.047
+                    } else if note < 50 {
+                        0.076
+                    } else {
+                        0.050
+                    };
+                    let mut phase = random.share();
+                    let mut held = [0_f32; 2];
+                    for (i, frame) in frames.iter_mut().enumerate() {
+                        if i % 2048 == 0 {
+                            rest().await;
+                        }
+                        let t = i as f32 / rate - enter;
+                        let left = length - 0.02 - i as f32 / rate;
+                        if t < 0. || left < 0. {
+                            continue;
+                        }
+                        let swell = if solo {
+                            ease(t / 1.65) * ease(left / 4.4)
+                        } else {
+                            ease(t / 3.8) * ease(left / 5.6)
+                        };
+                        let shake =
+                            1. + 0.0022 * ease((t - 1.5) / 3.) * (TAU * vibrato * t + turn).sin();
+                        let step = tuned * shake / rate;
+                        phase = (phase + step).fract();
+                        // A bowed string slips once a cycle; rounding the slip keeps it from
+                        // folding back over the highest pitch.
+                        let mut saw = 2. * phase - 1.;
+                        if phase < step {
+                            let u = phase / step;
+                            saw -= 2. * u - u * u - 1.;
+                        } else if phase > 1. - step {
+                            let u = (phase - 1.) / step;
+                            saw -= u * u + 2. * u + 1.;
+                        }
+                        // More bow, more edge.
+                        let open =
+                            (TAU * (240. + pitch * 1.3 + 520. * swell * swell) / rate).min(0.9);
+                        held[0] += (saw - held[0]) * open;
+                        held[1] += (held[0] - held[1]) * open;
+                        for k in 0..2 {
+                            frame[k] += held[1] * swell * loud * sides[k];
                         }
                     }
                 }
@@ -286,8 +411,8 @@ pub struct Score {
     random: Random,
     crack: f64,
     lap: f64,
-    chord: Option<i64>,
-    /// Cracks on their way here.
+    music: Music,
+    /// Delayed cracks and staggered string entrances.
     coming: Vec<(f64, Cue<Voice>)>,
 }
 impl Score {
@@ -296,7 +421,7 @@ impl Score {
             random: Random::new(seed),
             crack: 1.5,
             lap: 0.8,
-            chord: None,
+            music: Music { bar: 0, next: 0. },
             coming: vec![],
         }
     }
@@ -309,15 +434,18 @@ impl Score {
             let which = (self.random.share() * CRACKS as f32) as usize;
             let volume = self.random.range(0.25, 1.) * (0.4 + 0.07 * which as f32);
             leap = Some(volume);
-            self.coming.push((
-                seconds + delay(),
-                Cue {
-                    voice: Voice::Crack(which),
-                    volume,
-                },
-            ));
-            if volume > 0.45 {
-                let volume = volume * 0.8;
+            // Keep the sparks and random stream intact. Only strong reports carry.
+            if volume > 0.43 {
+                self.coming.push((
+                    seconds + delay(),
+                    Cue {
+                        voice: Voice::Crack(which),
+                        volume: volume * 0.29,
+                    },
+                ));
+            }
+            if volume > 0.61 {
+                let volume = volume * 0.094;
                 self.coming.push((
                     seconds + return_delay(),
                     Cue {
@@ -330,21 +458,13 @@ impl Score {
         if seconds >= self.lap {
             self.lap = seconds + self.random.range(4., 13.) as f64;
             let which = (self.random.share() * LAPS as f32) as usize;
-            let volume = self.random.range(0.25, 0.6);
+            let volume = self.random.range(0.18, 0.43);
             cues.push(Cue {
                 voice: Voice::Lap(which),
                 volume,
             });
         }
-        let pane = (seconds * angular_speed() / (std::f64::consts::TAU / CHORDS as f64)) as i64;
-        if self.chord != Some(pane) {
-            self.chord = Some(pane);
-            let voice = Voice::Chord(pane.rem_euclid(CHORDS as i64) as usize);
-            cues.push(Cue {
-                voice,
-                volume: 0.95,
-            });
-        }
+        self.music.advance(seconds, &mut self.coming);
         self.coming.retain(|(when, cue)| {
             let now = seconds >= *when;
             if now {
@@ -367,8 +487,8 @@ fn breath(seconds: f64) -> f32 {
 pub fn loudness(voice: Voice, seconds: f64) -> f32 {
     let seconds = seconds - delay();
     match voice {
-        Voice::Roar => 0.25 * breath(seconds),
-        _ => 0.86 * blaze(seconds),
+        Voice::Roar => 0.19 * breath(seconds),
+        _ => 0.24 * breath(seconds),
     }
 }
 
@@ -455,25 +575,56 @@ mod tests {
         assert!((delay() - 1.634).abs() < 0.01, "{}", delay());
         assert!((return_delay() - 11.88).abs() < 0.02, "{}", return_delay());
         let mut score = Score::new(1);
-        let (mut leaps, mut cracks, mut echoes, mut chords) = (vec![], vec![], 0, 0);
+        let (mut leaps, mut cracks, mut echoes) = (vec![], vec![], 0);
         for i in 0..36000 {
             let t = i as f64 * 0.1;
             let (leap, cues) = score.advance(t, 1.);
-            leaps.extend(leap.map(|_| t));
+            leaps.extend(leap.filter(|&v| v > 0.43).map(|_| t));
             for cue in cues {
                 assert!(cue.volume > 0. && cue.volume <= 1.);
                 match cue.voice {
                     Voice::Crack(_) => cracks.push(t),
                     Voice::Echo(_) => echoes += 1,
-                    Voice::Chord(_) => chords += 1,
+
                     _ => {}
                 }
             }
         }
-        assert!(leaps.len() > 700 && echoes > 60 && echoes < cracks.len());
-        assert_eq!(chords, 341);
+        assert!((250..600).contains(&leaps.len()) && echoes > 60 && echoes < cracks.len());
+        assert!(leaps.len().abs_diff(cracks.len()) <= 5);
         for (leap, crack) in leaps.iter().zip(&cracks) {
             assert!((crack - leap - delay()).abs() < 0.11);
         }
+    }
+
+    #[test]
+    fn the_air_varies_and_stays_on_time_for_hours() {
+        let mut music = Music { bar: 0, next: 0. };
+        let mut coming = vec![];
+        let mut phrases = std::collections::HashSet::new();
+        let mut line = vec![];
+        for tick in 0..6 * 3600 * 60 {
+            let t = tick as f64 / 60.;
+            music.advance(t, &mut coming);
+            assert!(music.next > t && music.next <= t + 21.);
+            coming.retain(|(at, cue)| {
+                if *at > t {
+                    return true;
+                }
+                assert!(t - at < 0.017 && voices().any(|v| v == cue.voice));
+                if t < 1800. {
+                    line.push((tick, cue.voice));
+                    if line.len() >= 12 {
+                        let passage: Vec<_> = line[line.len() - 12..]
+                            .iter()
+                            .map(|(when, v)| (tick - when, *v))
+                            .collect();
+                        assert!(phrases.insert(passage));
+                    }
+                }
+                false
+            });
+        }
+        assert!(phrases.len() > 700);
     }
 }
