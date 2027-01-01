@@ -35,7 +35,7 @@ void main() {
   green*=0.55+0.9*tuft;
   green=mix(green,vec3(0.17,0.155,0.058),0.55*far*smoothstep(0.42,0.62,swath));
   vec3 lit=Gold*(0.16+0.55*far)*(1.0-0.8*shaded(p))+Blue*(0.45+0.4*far)+Arch*1.9;
-  vec3 c=film(hazed(green*lit,rd,t));
+  vec3 c=film(hazed(green*lit,rd,min(t,120.0)));
   gl_FragColor=vec4(c+(grain(gl_FragCoord.xy+0.5).x-0.5)*0.010,1.0);
   return;
  }
@@ -56,8 +56,8 @@ void main() {
  float noon=mix(1.0,0.72,dusk);
  if(floor_<side) {
   vec2 q=vec2(round_,end.z);
-  vec2 bent=q+(grain(q*2.2+4.0).xy-0.5)*0.9;
-  float sea=smoothstep(0.46,0.56,fractal(bent*0.95+vec2(3.0,8.0)));
+  vec2 bent=q+(grain(q*2.2+4.0).xy-0.5)*0.55;
+  float sea=smoothstep(0.42,0.60,fractal(bent*0.95+vec2(3.0,8.0)));
   vec3 dry=mix(vec3(0.085,0.110,0.050),vec3(0.25,0.20,0.115),smoothstep(0.40,0.62,fractal(q*0.62+20.0)));
   land=mix(vec3(0.030,0.060,0.095),dry*(0.85+0.3*fractal(q*3.0)),sea);
   vec2 drifts=vec2(q.x*0.9-Hour.y,q.y*2.0)+40.0;
@@ -139,13 +139,19 @@ void main() {
  float turnd=atan(rd.x,rd.z);
  for(int i=0;i<2;i++) {
   float k=float(i);
-  float crown=0.010+0.013*(1.0-k)+0.030*(1.0-0.55*k)*(fractal(vec2(turnd*mix(52.0,23.0,k)+k*50.0,3.5))-0.32)
-   +0.008*(grain(vec2(turnd*mix(310.0,190.0,k),9.5)).x-0.5);
-  crown*=0.55+0.75*smoothstep(0.30,0.62,grain(vec2(turnd*mix(6.0,9.0,k)+20.0*k,20.5)).y);
-  float wood=1.0-smoothstep(crown-0.0045,crown+0.0045,rd.y);
+  float along=turnd*mix(75.0,42.0,k)+k*50.0;
+  float crown=0.0;
+  for(int j=-1;j<=1;j++) {
+   float tree=floor(along)+float(j);
+   vec4 kind=grain(vec2(tree*7.0+0.5,30.5+k*40.0));
+   float across=(along-tree-0.5-0.5*(kind.y-0.5))/(0.62+0.5*kind.z);
+   crown=max(crown,(0.45+0.9*kind.x)*sqrt(max(1.0-across*across,0.0)));
+  }
+  crown+=0.16*(fractal(vec2(along*6.0,3.5))-0.5);
+  crown=0.006+mix(0.013,0.024,k)*crown*(0.45+0.85*smoothstep(0.30,0.62,grain(vec2(turnd*mix(9.0,6.0,k)+20.0-20.0*k,20.5)).y));
+  float wood=1.0-smoothstep(crown-0.006,crown+0.006,rd.y);
   vec3 leaf=vec3(0.030,0.044,0.020)*(Blue*0.9+Gold*0.20+Arch*0.3);
-  vec3 before_=Blue*0.50+Gold*(0.085+0.16*pow(max(facing,0.0),6.0));
-  c=mix(c,mix(leaf,before_,mix(0.72,0.36,1.0-k)),wood*(k<0.5?0.9:1.0));
+  c=mix(c,mix(leaf,c,mix(0.62,0.30,k)),wood);
  }
  // One lamp goes up the wall by a pier for most of the hour, and is not seen to arrive.
  {
