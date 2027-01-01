@@ -39,6 +39,8 @@ struct Leaf {
     size: f32,
     /// Where it touches down, and how it lies there.
     lands: Vec3,
+    /// How surely no part of it is over the creek.
+    inland: f32,
     lies: Quat,
     /// Where it has got to on the creek, across and along the cells, and how it is turned.
     adrift: Option<[f32; 3]>,
@@ -57,7 +59,8 @@ impl Leaf {
             away = 7.5 + 24. * event.away * event.away;
             x = event.across * (0.66 * away + 2.);
         }
-        let wet = (x - ground::course(away)).abs() < ground::breadth(away);
+        let beside = (x - ground::course(away)).abs() - ground::breadth(away);
+        let wet = beside < 0.;
         let floor = if wet {
             level(away) + 0.02
         } else {
@@ -73,6 +76,7 @@ impl Leaf {
             spin: c(5) * TAU,
             size: 0.85 + 0.3 * c(6),
             lands: vec3(x, floor, -away),
+            inland: smoothstep(0.3, 1., beside),
             lies: Quat::from_rotation_y(c(7) * TAU)
                 * Quat::from_rotation_x((c(8) - 0.5) * 2. * tilt)
                 * Quat::from_rotation_z((c(9) - 0.5) * 2. * tilt),
@@ -169,7 +173,7 @@ fn mesh(shape: &Shape) -> Mesh {
 }
 
 const COMMON: usize = VIEW_FLOATS + LIGHT_FLOATS + 4;
-const LEAF: usize = COMMON + 16 + 4 + 3;
+const LEAF: usize = COMMON + 16 + 4 + 4;
 const MOTE: usize = COMMON + 4 + 4;
 
 impl Air {
@@ -191,7 +195,7 @@ impl Air {
         leaf.extend([
             ("Placed", UniformType::Mat4),
             ("Seed", UniformType::Float4),
-            ("Lies", UniformType::Float3),
+            ("Lies", UniformType::Float4),
         ]);
         told.extend([
             ("Kind", UniformType::Float4),
@@ -377,7 +381,11 @@ impl Air {
             };
             let moments = if landed { STILL } else { MOMENTS };
             let lies = smoothstep(-0.4, 0.4, (now - leaf.event.at) as f32);
-            let sky = 1. - lies * if leaf.adrift.is_some() { 0.35 } else { 0.45 };
+            let (sky, grounded) = match leaf.adrift {
+                Some(_) => (1. - lies * 0.35, 0.),
+                // By the creek it may reach over water, which has no sun of its own to tell.
+                None => (1. - lies * 0.45, lies * leaf.inland),
+            };
             for moment in 0..moments {
                 let t = now - shutter * moment as f64 / moments as f64;
                 let (at, turned) = leaf.at(if landed { now } else { t });
@@ -388,7 +396,12 @@ impl Air {
                     &common,
                     &placed.to_cols_array(),
                     &[leaf.seed[0], leaf.seed[2], jitter[0], jitter[1]],
-                    &[left / moments as f32, sky, mix(dim, dim.sqrt(), lain)],
+                    &[
+                        left / moments as f32,
+                        sky,
+                        mix(dim, dim.sqrt(), lain),
+                        grounded,
+                    ],
                 ]);
                 self.leaf
                     .draw(&self.shapes[leaf.shape], &[lit, dapples, grain], &told, 1);
@@ -405,7 +418,7 @@ impl Air {
                         &common,
                         &placed.to_cols_array(),
                         &[one.kind as f32, 0.3, jitter[0], jitter[1]],
-                        &[1. / MOMENTS as f32, 1., dim],
+                        &[1. / MOMENTS as f32, 1., dim, 0.],
                     ]);
                     self.wing
                         .draw(&self.butterfly[i / 2], &[lit, dapples, grain], &told, 1);

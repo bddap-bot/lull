@@ -5,7 +5,7 @@ uniform vec2 Size;
 uniform vec3 Eye;
 uniform vec4 Sway;
 uniform vec4 Seed;
-uniform vec3 Lies; // The share of a frame this moment is, how much of the sky it still has where it lies, and how much of all light.
+uniform vec4 Lies; // The share of a frame this moment is, how much of the sky it still has where it lies, how much of all light, and how far it lies on the ground.
 uniform sampler2D Lit;
 void main() {
  // Each moment looks past another spot, so that where it goes in among others it has a soft edge.
@@ -20,6 +20,14 @@ void main() {
  vec3 sky=Above*(0.30+0.75*up),low=Above*vec3(0.16,0.13,0.08);
  vec3 light=(c*mix(low,sky,up)+through*mix(sky,low,up)*0.8)*Lies.y;
  float faces=dot(n,Sun),sun=dapple(At,Sway);
+ if(Lies.w>0.0) { // What stands between the sun and the ground round it shades it too.
+  float most=0.0;
+  for(int k=0;k<8;k++) {
+   float a=float(k)*2.4; vec2 o=vec2(cos(a),sin(a))*(0.008+0.003*float(k));
+   most=max(most,dot(texture2D(Lit,(gl_FragCoord.xy+o*Size.y)/Size).rgb,vec3(1)));
+  }
+  sun*=mix(1.0,smoothstep(0.004,0.03,most/max(dot(Sunlight,vec3(1)),1e-3)),Lies.w);
+ }
  light+=0.8*Sunlight*sun*(faces>0.0?c*faces:through*-faces);
  vec3 h=normalize(Sun-v); float shine=0.04+0.16*fifth(1.0+dot(n,v));
  light+=Above*shine*0.6*(0.4+0.6*max(0.0,reflect(v,n).y))+Sunlight*sun*pow(max(0.0,dot(h,n)),40.0)*0.12*step(0.0,faces);

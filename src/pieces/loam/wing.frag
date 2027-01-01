@@ -6,7 +6,7 @@ uniform vec2 Size;
 uniform vec3 Eye;
 uniform vec4 Sway;
 uniform vec4 Seed;
-uniform vec3 Lies;
+uniform vec4 Lies;
 uniform sampler2D Lit;
 // How far inside three sides a spot is.
 float within(vec2 p,vec2 a,vec2 b,vec2 c) {
