@@ -94,9 +94,9 @@ void main() {
  vec3 back=reflect(d,normal);
  // Waves too small to be drawn blur it.
  vec3 image=vec3(0);
- for(int k=0;k<10;k++) {
-  float turn=float(k)*2.4; vec2 swing=vec2(cos(turn),sin(turn))*0.24*sqrt((float(k)+0.5)/10.0);
-  image+=0.1*min(mirrored(back+vec3(swing.x,0.0,swing.y)),Above*1.6);
+ for(int k=0;k<6;k++) {
+  float turn=float(k)*2.4; vec2 swing=vec2(cos(turn),sin(turn))*0.24*sqrt((float(k)+0.5)/6.0);
+  image+=min(mirrored(back+vec3(swing.x,0.0,swing.y)),Above*1.6)/6.0;
  }
  color=mix(color,image,share);
  // Farther off a pixel holds many facets.

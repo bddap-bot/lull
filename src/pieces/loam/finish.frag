@@ -43,7 +43,7 @@ float sided(vec2 at,float apart) {
  }
  return best;
 }
-float softness(vec2 at) { return max(0.42*blur(unkept(texture2D(Far,at).a/Turns.z),Lens,Size.y),0.62*clamp(Size.y/2160.0,0.5,1.0)); }
+float softness(vec2 at) { return max(0.42*blur(unkept(texture2D(Far,at).a/Turns.z),Lens,Size.y),0.62*clamp(Size.y/2160.0,0.8,1.0)); }
 void main() {
  vec2 e=1.0/Size;
  vec4 here=light(At);

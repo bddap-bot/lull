@@ -59,7 +59,7 @@ pub const STEPS: f32 = 4095.;
 pub const MOST: usize = 2;
 /// How far over its edges a box within a shape reaches, in steps, and a triangle, of its sides:
 /// a ray on the line between two may slip through both.
-pub const OVER: f32 = 0.25;
+pub const OVER: f32 = 0.2;
 pub const SLACK: f32 = 1e-4;
 /// Marks where a tree ends; no other node tells this.
 pub const END: f32 = -0.5;

@@ -20,6 +20,8 @@ const AT_ONCE: usize = 24;
 const MOMENTS: usize = 16;
 /// The same for one that lies still, of which there can be many.
 const STILL: usize = 8;
+/// And for one on the creek, whose thin rims are seen from the side.
+const AFLOAT: usize = 32;
 const FLOATING: usize = 420;
 
 /// Where in a pixel, or in the lens, it is drawn at such a moment: spread evenly, to either side.
@@ -219,7 +221,7 @@ impl Air {
                 ],
                 instanced: false,
                 uniforms: &leaf,
-                textures: &["Lit", "Dapples", "Grain"],
+                textures: &["Lit", "Dapples", "Grain", "Ground"],
                 params: PipelineParams {
                     color_blend: add,
                     alpha_blend: add,
@@ -270,7 +272,7 @@ impl Air {
             (&self.leaf, &self.shapes[0]),
             (&self.wing, &self.butterfly[0]),
         ] {
-            program.draw(mesh, &[grain; 3], &[0.; LEAF], 1);
+            program.draw(mesh, &[grain; 4], &[0.; LEAF], 1);
         }
     }
 
@@ -361,7 +363,7 @@ impl Air {
         let under = |now: bool| {
             let (plate, lit) = before.filter(|_| !now).unwrap_or(after);
             let common: [f32; COMMON] = uniforms(&[&eye, &plate.light.told(), &sway]);
-            (common, lit.texture)
+            (common, [lit.texture, plate.layers[3].texture])
         };
         let shutter = (dt * 0.5).min(0.012) as f64;
         // By night one in the air has no more light than the ground under it; one that lies there has
@@ -374,18 +376,25 @@ impl Air {
             if at.y - EYE.y > 1. - at.z * 0.12 {
                 continue;
             }
-            let (common, lit) = under(!leaf.old && turned.is_none_or(|turned| leaf.turns < turned));
+            let (common, [lit, bed]) =
+                under(!leaf.old && turned.is_none_or(|turned| leaf.turns < turned));
             let left = match turned {
                 Some(turned) if leaf.old => 1. - smoothstep(0., TURNING, turned - leaf.turns),
                 _ => 1.,
             };
-            let moments = if landed { STILL } else { MOMENTS };
+            let moments = match leaf.adrift {
+                Some(_) if landed => AFLOAT,
+                None if landed => STILL,
+                _ => MOMENTS,
+            };
             let lies = smoothstep(-0.4, 0.4, (now - leaf.event.at) as f32);
             let (sky, grounded) = match leaf.adrift {
-                Some(_) => (1. - lies * 0.35, 0.),
+                Some(_) => (1. - lies * 0.5, lies),
                 // By the creek it may reach over water, which has no sun of its own to tell.
                 None => (1. - lies * 0.45, lies * leaf.inland),
             };
+            // On the creek it is the bed that tells where the sun comes.
+            let told_by = leaf.adrift.map_or(lit, |_| bed);
             for moment in 0..moments {
                 let t = now - shutter * moment as f64 / moments as f64;
                 let (at, turned) = leaf.at(if landed { now } else { t });
@@ -403,12 +412,16 @@ impl Air {
                         grounded,
                     ],
                 ]);
-                self.leaf
-                    .draw(&self.shapes[leaf.shape], &[lit, dapples, grain], &told, 1);
+                self.leaf.draw(
+                    &self.shapes[leaf.shape],
+                    &[lit, dapples, grain, told_by],
+                    &told,
+                    1,
+                );
             }
         }
         let half = turned.is_none_or(|turned| turned >= 0.5);
-        let (common, lit) = under(half);
+        let (common, [lit, _]) = under(half);
         if let Some(one) = Butterfly::at(now) {
             for moment in 0..MOMENTS {
                 let parts = one.parts(now - shutter * moment as f64 / MOMENTS as f64);
@@ -420,8 +433,12 @@ impl Air {
                         &[one.kind as f32, 0.3, jitter[0], jitter[1]],
                         &[1. / MOMENTS as f32, 1., dim, 0.],
                     ]);
-                    self.wing
-                        .draw(&self.butterfly[i / 2], &[lit, dapples, grain], &told, 1);
+                    self.wing.draw(
+                        &self.butterfly[i / 2],
+                        &[lit, dapples, grain, lit],
+                        &told,
+                        1,
+                    );
                 }
             }
         }

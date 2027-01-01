@@ -7,6 +7,7 @@ uniform vec4 Sway;
 uniform vec4 Seed;
 uniform vec4 Lies; // The share of a frame this moment is, how much of the sky it still has where it lies, how much of all light, and how far it lies on the ground.
 uniform sampler2D Lit;
+uniform sampler2D Ground; // What the sun does to what it lies on.
 void main() {
  // Each moment looks past another spot, so that where it goes in among others it has a soft edge.
  float there=unkept(texture2D(Lit,(gl_FragCoord.xy+Seed.zw*5.0)/Size).a),here=length(At-Eye);
@@ -24,7 +25,7 @@ void main() {
   float most=0.0;
   for(int k=0;k<8;k++) {
    float a=float(k)*2.4; vec2 o=vec2(cos(a),sin(a))*(0.008+0.003*float(k));
-   most=max(most,dot(texture2D(Lit,(gl_FragCoord.xy+o*Size.y)/Size).rgb,vec3(1)));
+   most=max(most,dot(texture2D(Ground,(gl_FragCoord.xy+o*Size.y)/Size).rgb,vec3(1)));
   }
   sun*=mix(1.0,smoothstep(0.004,0.03,most/max(dot(Sunlight,vec3(1)),1e-3)),Lies.w);
  }
