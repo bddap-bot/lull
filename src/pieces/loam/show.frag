@@ -14,7 +14,8 @@ uniform vec2 Made; // How much of the first picture is, and how plainly that is 
 uniform vec4 Air;  // Mist, exposure, the light of the day, how far the mist before the first picture has lifted.
 uniform sampler2D Sky;
 uniform highp sampler2D Lit;
-uniform sampler2D Stream; // The light of the creek, and how much sun there is on everything.
+uniform sampler2D Stream; // The light of the creek.
+uniform sampler2D Seen; // How much sun there is on what the lens shows, and how far off it is.
 uniform sampler2D Flying; // Leaves and motes in the air, and how much of a pixel they cover.
 #ifdef PASSING
 uniform vec3 SunA;
@@ -26,31 +27,17 @@ uniform vec3 Passed; // How far; how much of the picture before is gone; and how
 uniform sampler2D SkyA;
 uniform highp sampler2D LitA;
 uniform sampler2D StreamA;
+uniform sampler2D SeenA;
 uniform highp sampler2D Order;
 #endif
 
 // How far off things are is not to be mixed over an edge, for in between is nothing.
 float far(sampler2D from,vec2 at) { return unkept(texture2D(from,(floor(at*Size)+0.5)/Size).a); }
-// What the sun does, and how far off. The lens has mixed the colors, so it mixes the sun on them too,
-// and with how far off they are the mist before them.
-vec4 sunned(sampler2D from,sampler2D sun,vec2 at) {
- // How wide it blurs what is seen here, be it something nearer that is spread over this from beside it.
- float own=blur(far(from,at),Lens,Size.y),wide=max(own,1.4),unit=Size.y/1080.0,many=1.0;
- vec4 here=texture2D(from,at); float mixed=here.a,sum=texture2D(sun,at).a;
- for(int k=0;k<8;k++) {
-  float turn=float(k)*0.7853982,off=(mod(float(k),2.0)<0.5?2.5:6.0)*unit;
-  float there=texture2D(from,(floor(at*Size+vec2(cos(turn),sin(turn))*off)+0.5)/Size).a,spread=max(own,blur(unkept(there),Lens,Size.y));
-  wide=max(wide,spread*smoothstep(0.6*off,1.2*off,spread));
-  // What is farther off is not spread over what is nearer.
-  float part=smoothstep(0.6*off,1.2*off,there<here.a?spread:own); mixed+=there*part; many+=part;
- }
- vec2 way=start(gl_FragCoord.xy); float looks=wide<3.0?3.0:6.0;
- for(int k=0;k<6;k++) {
-  if(float(k)>=looks) break;
-  way=TURN*way;
-  sum+=texture2D(sun,at+way*(sqrt((float(k)+0.5)/looks)*1.5*wide)/Size).a;
- }
- return vec4(here.rgb*sum/(looks+1.0),unkept(mixed/many));
+// The light of a picture with what the sun does to it, and how far off that is.
+vec4 sunned(sampler2D from,sampler2D seen,vec2 at) {
+ vec2 e=0.6667/Size;
+ vec2 mean=0.25*(texture2D(seen,at+e).rg+texture2D(seen,at-e).rg+texture2D(seen,at+vec2(e.x,-e.y)).rg+texture2D(seen,at+vec2(-e.x,e.y)).rg);
+ return vec4(texture2D(from,at).rgb*mean.x,unkept(mean.y));
 }
 
 // The creek is drawn with one look through each pixel, so a glint thinner than that is a broken line.
@@ -120,13 +107,13 @@ void main() {
  vec3 c=vec3(0);
  if(gone>0.0) {
   vec4 sky=texture2D(Sky,at);
-  c=light(sky,sunned(Lit,Stream,at),creek(Stream,at,far(Lit,at),sky.a),d,Sun,Sunlight,Above,Air.x,speck,flying)*Air.y;
+  c=light(sky,sunned(Lit,Seen,at),creek(Stream,at,far(Lit,at),sky.a),d,Sun,Sunlight,Above,Air.x,speck,flying)*Air.y;
  }
 #ifdef PASSING
  if(gone<1.0) {
   vec2 was=0.5+(At-0.5)*Crop.zw;
   vec4 skyA=texture2D(SkyA,was);
-  vec3 a=light(skyA,sunned(LitA,StreamA,was),creek(StreamA,was,far(LitA,was),skyA.a),d,SunA,SunlightA,AboveA,AirA.x,speck,flying);
+  vec3 a=light(skyA,sunned(LitA,SeenA,was),creek(StreamA,was,far(LitA,was),skyA.a),d,SunA,SunlightA,AboveA,AirA.x,speck,flying);
   c=mix(a*AirA.y,c,gone);
  }
 #endif

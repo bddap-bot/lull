@@ -29,7 +29,7 @@ use std::pin::Pin;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
-use stream::Stream;
+use stream::{Stream, Waters};
 
 /// Rows of texels kept for what stands in the scene.
 const TOP_ROWS: u32 = 128;
@@ -440,7 +440,7 @@ uniform highp sampler2D Grain;
         let show = shown(
             "",
             &told,
-            &["Sky", "Lit", "Stream", "Dapples", "Grain", "Flying"],
+            &["Sky", "Lit", "Stream", "Dapples", "Grain", "Flying", "Seen"],
         );
         told.extend([
             ("SunA", UniformType::Float3),
@@ -459,8 +459,8 @@ uniform highp sampler2D Grain;
             },
             &told,
             &[
-                "Sky", "Lit", "Stream", "Dapples", "Grain", "Flying", "SkyA", "LitA", "StreamA",
-                "Order",
+                "Sky", "Lit", "Stream", "Dapples", "Grain", "Flying", "Seen", "SkyA", "LitA",
+                "StreamA", "SeenA", "Order",
             ],
         );
         Self {
@@ -608,7 +608,7 @@ float wetline(vec3 p) {{ return level(-p.z); }}
     }
 
     /// The creek as one plate has it, on a canvas of its own.
-    fn water(&self, front: &Front, (plate, lit): (&Plate, &Canvas), to: &Canvas, moment: &Moment) {
+    fn water(&self, front: &Front, (plate, lit): (&Plate, &Canvas), to: &Waters, moment: &Moment) {
         let light = &plate.light;
         let told: [f32; stream::TOLD] = uniforms(&[
             &view(plate.size),
@@ -679,7 +679,7 @@ pub struct Loam {
     /// Canvases for the next picture, taken over from one whose stop has passed if there is one.
     spare: Option<Blank>,
     /// The creek on each of the two plates.
-    waters: Vec<Canvas>,
+    waters: Vec<Waters>,
     pace: Pace,
     /// The stop that is seen first.
     opens: u64,
@@ -1111,11 +1111,11 @@ impl Loam {
                 let told: [f32; PASSED] = uniforms(&[&told, &[0.; PASSED - SHOWN]]);
                 self.front
                     .pass
-                    .draw(&self.front.square, &[grain; 10], &told, 1);
+                    .draw(&self.front.square, &[grain; 12], &told, 1);
                 gpu::end();
             }
             gpu::begin_screen(outer);
-            let seen = [grain, grain, grain, dapples, grain, grain];
+            let seen = [grain, grain, grain, dapples, grain, grain, grain];
             self.front.show.draw(&self.front.square, &seen, &told, 1);
             gpu::end();
             return;
@@ -1175,15 +1175,21 @@ impl Loam {
             None => (&passing.from, [0, 1].map(|i| &passing.from.layers[i])),
         });
         // Both are kept, for to make one takes longer than a frame has.
+        let canvases = |size| {
+            [
+                Canvas::of_light(size),
+                Canvas::new(size, FilterMode::Linear, false),
+            ]
+        };
         for i in 0..2 {
             let size = match from {
                 Some((from, _)) if i == 1 => from.size,
                 _ => shown.size,
             };
             match self.waters.get_mut(i) {
-                Some(water) if water.size == size => {}
-                Some(water) => *water = Canvas::of_light(size),
-                None => self.waters.push(Canvas::of_light(size)),
+                Some([water, _]) if water.size == size => {}
+                Some(waters) => *waters = canvases(size),
+                None => self.waters.push(canvases(size)),
             }
         }
         tools.water(&self.front, (shown, to[1]), &self.waters[0], &moment);
@@ -1207,7 +1213,7 @@ impl Loam {
             .draw(over, (day, turned), seen, moment.sway, (now, dt), || {
                 if let (Some(passing), Some([_, lit])) = (passing, bare) {
                     tools.rise.draw(
-                        (shown, lit, &self.waters[0]),
+                        (shown, lit, &self.waters[0][0]),
                         passing.passed,
                         seen,
                         moment.sway,
@@ -1228,17 +1234,19 @@ impl Loam {
         let mut seen = vec![
             to[0].texture,
             to[1].texture,
-            self.waters[0].texture,
+            self.waters[0][0].texture,
             self.front.dapples,
             self.front.grain,
             flying,
+            self.waters[0][1].texture,
         ];
         gpu::begin_screen(outer);
         if let (Some(passing), Some((a, [sky, lit]))) = (passing, from) {
             seen.extend([
                 sky.texture,
                 lit.texture,
-                self.waters[1].texture,
+                self.waters[1][0].texture,
+                self.waters[1][1].texture,
                 shown.order.texture,
             ]);
             let told: [f32; PASSED] = uniforms(&[

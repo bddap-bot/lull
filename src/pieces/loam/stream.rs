@@ -153,11 +153,15 @@ pub struct Stream {
     step: Program,
     skin_program: Program,
     sunned: Program,
+    lens: Program,
     mix: Program,
     /// The stop whose cells were told last.
     told_of: Option<u64>,
     turns: u32,
 }
+
+/// A canvas for its skin and one for the sun.
+pub type Waters = [Canvas; 2];
 
 /// What the skin's shader is told besides the view.
 pub const TOLD: usize = super::VIEW_FLOATS + LIGHT_FLOATS + 6;
@@ -282,6 +286,19 @@ impl Stream {
                 textures: &["Lit", "Dapples", "Grain"],
                 params: still,
             }),
+            lens: Program::new(Shader {
+                vertex: across,
+                fragment: &format!(
+                    "#version 100\nprecision highp float;\n{}{}",
+                    include_str!("depth.glsl"),
+                    include_str!("lens.frag")
+                ),
+                attributes: &square,
+                instanced: false,
+                uniforms: &super::VIEW,
+                textures: &["Lit", "Stream"],
+                params: still,
+            }),
             mix: Program::new(Shader {
                 vertex: across,
                 fragment: "#version 100\nprecision highp float;\nvarying vec2 At;\nuniform highp sampler2D From;\nuniform highp sampler2D Was;\nuniform float Share;\nvoid main() { gl_FragColor=mix(texture2D(Was,At),texture2D(From,At),Share); }",
@@ -338,10 +355,11 @@ impl Stream {
         }
     }
 
-    /// Its skin, as light, on a canvas the size of the picture, with the sun on all else in its alpha.
+    /// Its skin, as light, on a canvas the size of the picture, with the sun on all else in its alpha,
+    /// and on another that sun as the lens shows it.
     pub fn draw(
         &self,
-        to: &Canvas,
+        [to, lens]: &Waters,
         [lit, bed_sky, bed_lit, mirror]: [TextureId; 4],
         [dapples, grain]: [TextureId; 2],
         told: &[f32; TOLD],
@@ -359,6 +377,14 @@ impl Stream {
             grain,
         ];
         self.skin_program.draw(&self.skin, &seen, told, 1);
+        gpu::end();
+        lens.begin(None);
+        self.lens.draw(
+            &self.square,
+            &[lit, to.texture],
+            &uniforms::<{ super::VIEW_FLOATS }>(&[&told[..super::VIEW_FLOATS]]),
+            1,
+        );
         gpu::end();
     }
 }

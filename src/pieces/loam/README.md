@@ -64,7 +64,7 @@ How far off a blurred edge is gets decided there too: the sun's shadows are look
 later, so it is that of one side or of the other, never the empty air between.
 
 **Showing** (`show.frag`) adds the sun back through the shadows of the crowns as they sway this
-moment, spread as the lens has spread the colors it falls on (`sunned.frag`), and through the mist. The creek (`stream.rs`) runs on the graphics card: where the water goes
+moment (`sunned.frag`), spread as the lens has spread the colors it falls on (`lens.frag`), and through the mist. The creek (`stream.rs`) runs on the graphics card: where the water goes
 and how fast is worked out once a stop from its bed and stones, then waves, foam, falling drops
 and floating leaves ride on that. Its skin bends the bed's layers, mirrors the fifth, and gathers the
 sun, so it has the light of the picture round it without a border. Nothing that grows sways: a
