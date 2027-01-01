@@ -360,7 +360,8 @@ impl Air {
             (common, lit.texture)
         };
         let shutter = (dt * 0.5).min(0.012) as f64;
-        // By night one in the air has no more light than the ground under it, which it is among later.
+        // By night one in the air has no more light than the ground under it; one that lies there has
+        // less over it already.
         let dim = mix(0.3, 1., smoothstep(0., 0.7, day));
         for leaf in &self.leaves {
             let landed = leaf.event.at <= now;
@@ -387,7 +388,7 @@ impl Air {
                     &common,
                     &placed.to_cols_array(),
                     &[leaf.seed[0], leaf.seed[2], jitter[0], jitter[1]],
-                    &[left / moments as f32, sky, mix(dim, 1., lain)],
+                    &[left / moments as f32, sky, mix(dim, dim.sqrt(), lain)],
                 ]);
                 self.leaf
                     .draw(&self.shapes[leaf.shape], &[lit, dapples, grain], &told, 1);

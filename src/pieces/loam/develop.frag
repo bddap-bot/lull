@@ -48,8 +48,8 @@ vec3 sunned(Met m,vec3 d) {
 void main() {
  vec2 pixel=gl_FragCoord.xy; Pixel=pixel; Seed=0.0; Own=0.0;
  bool mirror=Layer>3.5&&Layer<4.5,plain=Layer>4.5;
- // All pixels step through the same spots, for an edge to be smooth after few turns.
- vec2 u=fract(0.5+Turn*vec2(0.7548776662,0.5698402910)); Seed=1.0;
+ // All pixels step through the same spots, of the lens too, for an edge to be smooth after few turns.
+ vec4 spot=fract(0.5+Turn*vec4(0.8566748839,0.7338918566,0.6287067210,0.5385972572)); vec2 u=spot.xy; Seed=2.0;
  // A tent wide enough that no edge is a staircase.
  u=vec2(u.x<0.5?sqrt(2.0*u.x)-1.0:1.0-sqrt(2.0-2.0*u.x),u.y<0.5?sqrt(2.0*u.y)-1.0:1.0-sqrt(2.0-2.0*u.y));
  vec2 on=((pixel+u*0.85)/Size*2.0-1.0)*Lens.xy;
@@ -61,7 +61,7 @@ void main() {
   d=normalize(n); o=Eye;
  } else {
   d=Ahead+Right*on.x+Up*on.y;
-  vec2 l=pick(); float r=sqrt(l.x)*Lens.z,turn=l.y*6.2831853;
+  float r=sqrt(spot.z)*Lens.z,turn=spot.w*6.2831853;
   vec3 aside=Right*cos(turn)*r+Up*sin(turn)*r;
   o=Eye+aside; d=normalize(d*Lens.w-aside);
  }
@@ -96,9 +96,11 @@ void main() {
    o+=d*(T+0.002); continue;
   }
   Met m=met(o,d);
-  if(plain) { gl_FragColor=vec4(m.color+0.5*m.through,dot(m.normal,vec3(0.35,0.45,0.20))*0.5+0.5); return; }
+  float coat=m.gloss*(0.04+0.96*fifth(1.0+dot(m.normal,d)));
+  // Its shine too, or what shines on a deep color is told from noise by nothing.
+  if(plain) { gl_FragColor=vec4(m.color+0.5*m.through+coat,dot(m.normal,vec3(0.35,0.45,0.20))*0.5+0.5); return; }
   // Nothing shines that is under water.
-  if(under&&leg==0) { share*=exp(-vec3(0.05,0.11,0.24)*far*1.6); m.gloss=0.0; }
+  if(under&&leg==0) { share*=exp(-vec3(0.05,0.11,0.24)*far*1.6); m.gloss=coat=0.0; }
   if(leg==0&&(Layer==1.0||Layer==3.0)) {
    vec3 c=sunned(m,d)*share;
    // What burns out would leave stairs along its edge.
@@ -110,11 +112,12 @@ void main() {
    if(lit>0.03) light+=min(share*sunned(m,d)*lit,vec3(4));
   }
   vec2 v=pick(),w=pick();
-  float coat=m.gloss*(0.04+0.96*fifth(1.0+dot(m.normal,d)));
   // As often as it gives its share of the light, or few rays would carry most of it.
   vec3 whole=m.color+m.through;
   float shine=min(coat/(coat+max(whole.x,max(whole.y,whole.z))+1e-4),0.9)*step(0.001,m.gloss);
-  if(leg>1) shine=0.0;
+  // On a deep color all but its red may be shine, which few rays would leave to chance.
+  shine=max(shine,min(coat*5.0,0.20));
+  if(leg>1||coat<=0.0) shine=0.0;
   if(v.x<shine) {
    float a=m.rough*m.rough; float c=sqrt((1.0-w.y)/(1.0+(a*a-1.0)*w.y));
    vec3 x=normalize(cross(m.normal,abs(m.normal.y)<0.9?vec3(0,1,0):vec3(1,0,0))),y=cross(m.normal,x);
@@ -122,7 +125,7 @@ void main() {
    vec3 h=x*cos(turn)*s+y*sin(turn)*s+m.normal*c;
    d=reflect(d,h);
    if(dot(d,m.flat_)<=0.0) break;
-   share*=coat/shine; o=m.at+m.flat_*0.004; fine=m.rough<0.25;
+   share*=coat/shine; o=m.at+m.flat_*0.004;
   } else {
    float thru=max(m.through.x,max(m.through.y,m.through.z));
    thru=thru/(thru+max(m.color.x,max(m.color.y,m.color.z))+1e-5);
@@ -133,8 +136,8 @@ void main() {
    float side=dot(d,m.flat_);
    if((side<0.0)!=over) d=reflect(d,m.flat_);
    o=m.at+m.flat_*(over?-0.004:0.004);
-   fine=false;
   }
+  fine=false;
   if(Legs<float(BOUNCES)&&float(leg)>Legs-1.5) { light+=share*Above*GUESS; break; }
   float left=max(share.x,max(share.y,share.z));
   if(leg>1) { if(hash(Pixel+Turn*7.7+float(leg)*31.0)>left) break; share/=max(left,1e-3); }

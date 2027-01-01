@@ -1,5 +1,5 @@
 // The sum of all turns made into one picture, and the noise that is left in its light smoothed
-// away in passes that reach farther each time. What each spot is painted, which way it faces and
+// away in passes that reach less far each time. What each spot is painted, which way it faces and
 // how far off it is keep the light of one thing from running into the next.
 varying vec2 At;
 uniform vec2 Size;
@@ -78,9 +78,9 @@ void main() {
  }
  vec4 plain=texture2D(Plain,At)/Turns.y; float far=texture2D(Far,At).a/Turns.z;
  // How bright it is round here and how much that varies: a pixel far outside of that is noise.
- float mean=0.0,square=0.0,many=0.0;
+ vec2 by=e*(Pass.z>0.5?1.0:Pass.x); float mean=0.0,square=0.0,many=0.0;
  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
-  vec4 s=light(At+vec2(x,y)*e*Pass.x); float w=Part>0.5?step(1e-5,s.a):exp(-abs(texture2D(Far,At+vec2(x,y)*e*Pass.x).a/Turns.z-far)*30.0);
+  vec4 s=light(At+vec2(x,y)*by); float w=Part>0.5?step(1e-5,s.a):exp(-abs(texture2D(Far,At+vec2(x,y)*by).a/Turns.z-far)*30.0);
   float b=tone(s.rgb); mean+=b*w; square+=b*b*w; many+=w;
  }
  mean/=many; float vary=sqrt(max(0.0,square/many-mean*mean));

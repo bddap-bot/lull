@@ -255,13 +255,25 @@ impl Shape {
 
     /// The same with the hole in the middle of its top filled.
     pub fn stopped(mut self) -> Self {
-        let far = |p: Vec3| p.x.hypot(p.z);
         let top = self.points.iter().map(|p| p.at.y).fold(f32::MIN, f32::max);
-        let wide = self.points.iter().map(|p| far(p.at)).fold(0., f32::max);
+        let wide = self
+            .points
+            .iter()
+            .map(|p| p.at.x.hypot(p.at.z))
+            .fold(0., f32::max);
+        let out = |p: Vec3| p.x.hypot(p.z) / wide.max(1e-3);
+        let above = |p: Vec3| p.y > top - 0.5 * wide;
+        // The dome goes on over it as it curves around it.
+        let around: Vec<f32> = (self.points.iter())
+            .filter(|p| above(p.at) && (0.38..0.50).contains(&out(p.at)))
+            .map(|p| p.at.y)
+            .collect();
+        let shoulder = around.iter().sum::<f32>() / around.len().max(1) as f32;
         for point in &mut self.points {
-            let out = far(point.at) / wide.max(1e-3);
-            if out < 0.45 {
-                point.at.y = point.at.y.max(top + wide * (0.07 - 0.60 * out * out));
+            let out = out(point.at);
+            if out < 0.44 && above(point.at) {
+                let dome = shoulder + wide * 0.40 * (0.44 * 0.44 - out * out);
+                point.at.y = point.at.y.max(dome);
             }
         }
         self.round();

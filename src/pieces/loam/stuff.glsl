@@ -180,8 +180,8 @@ Met met(vec3 o,vec3 d) {
   m.color=mix(m.color,vec3(0.265,0.215,0.120),smoothstep(0.2,0.8,seed.x+0.4*(h.y-0.5)));
   m.color=mix(m.color,vec3(0.18,0.115,0.062),smoothstep(0.7,1.1,seed.x+0.5*(h.x-0.5)));
   m.color*=1.0+0.35*vein+0.5*rib;
-  m.through=m.color*mix(vec3(1.30,1.15,0.45),vec3(1.05,0.92,0.62),smoothstep(0.2,0.7,seed.x))*0.85;
-  m.gloss=0.32; m.rough=mix(0.45,0.25,wet);
+  m.through=m.color*mix(vec3(1.30,1.15,0.45),vec3(1.05,0.92,0.62),smoothstep(0.2,0.7,seed.x))*0.70;
+  m.gloss=0.24; m.rough=mix(0.45,0.25,wet);
  } else if(s<10.5) { // Snow.
   // The wind has worked it, and bits of bark and bud have come down on it.
   m.color=vec3(0.90,0.92,0.95)*(0.93+0.07*fractal3(p*2.3).x);
@@ -240,7 +240,7 @@ Met met(vec3 o,vec3 d) {
   // It slides off a leaf, first where that is thin.
   float leaf=s>0.5&&s<1.5?0.26+0.34*smoothstep(0.3,1.0,abs(on.x-0.5)*2.0):0.0;
   float soft=s>2.5&&s<3.5?0.22:0.0,lies=smoothstep(-0.05-soft,0.25+soft,Weather.y*1.13-0.50+0.60*(n.y-0.4)+0.25*(g-0.5)+0.60*(h-0.5)-leaf);
-  lies*=step(0.001,Weather.y)*smoothstep(0.02,0.34,n.y)*step(wetline(p),p.y);
+  lies*=smoothstep(0.0,0.30,Weather.y)*smoothstep(0.02,0.34,n.y)*step(wetline(p),p.y);
   // It does not hold to the sides of a trunk or a stone.
   if(s>2.5&&s<3.5) lies*=smoothstep(0.22,0.62,0.65*even.y+0.35*n.y+0.3*(g-0.5));
   if(s>4.5&&s<5.5) lies*=smoothstep(0.50,0.78,n.y+0.25*(h-0.5));
@@ -249,7 +249,9 @@ Met met(vec3 o,vec3 d) {
   m.color=mix(m.color,vec3(0.88,0.91,0.95),lies); m.through*=1.0-lies; m.gloss=mix(m.gloss,0.15,lies);
   // Frost is needles, thickest along the margins of leaves.
   float margin=(s>0.5&&s<1.5)||(s>8.5&&s<9.6)?smoothstep(0.45,1.0,abs(on.x-0.5)*2.0):0.0;
-  float rime=Weather.w*smoothstep(0.42,0.80,fractal3(p*47.0).x+0.18*n.y+0.30*margin-0.10)*(0.45+0.4*margin);
+  // Finer than a pixel they are a paleness, not specks.
+  float needles=0.35*fractal3(p*29.0).x+0.65*fractal3(p*7.0).x,bare=s>5.5&&s<6.5?0.45:1.0;
+  float rime=Weather.w*bare*smoothstep(0.32,0.92,needles+0.18*n.y+0.30*margin-0.10)*(0.45+0.4*margin);
   m.color=mix(m.color,vec3(0.80,0.86,0.92),rime); m.through*=1.0-rime;
  }
  // Damp by the creek.

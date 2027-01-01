@@ -215,6 +215,8 @@ impl Darkroom {
             true => last,
             false => &self.drafts[pass % 2],
         };
+        // From far to near, or what differs from pixel to pixel would be stepped over at the end.
+        let reach = 1 << (passes.max(2) - 2).saturating_sub(pass);
         let turns = self.turns as f32;
         // The crowns' light comes from everywhere and is the noisiest; what the mirror has is
         // seen through ripples.
@@ -224,7 +226,7 @@ impl Darkroom {
             &[to.size.0 as f32, to.size.1 as f32],
             &[turns, turns, turns, (layer == 1) as u32 as f32],
             &[
-                (1 << pass) as f32,
+                reach as f32,
                 unlike.max(0.01),
                 (pass == 0) as u32 as f32,
                 kind,

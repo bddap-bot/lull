@@ -249,6 +249,7 @@ pub const KINDS: [Kind; 20] = [
         together: (4, 10),
         apart: 1.05,
         common: 1.2,
+        wintry: true,
         ..kind(
             Body::Ball,
             Home::Floor,

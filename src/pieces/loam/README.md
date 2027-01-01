@@ -52,7 +52,7 @@ picture is five layers, kept apart so that they can still be lit and moved:
 3. and 4. the same two of the creek's bed, as it is seen through still water,
 5. all that a creek could mirror, whichever way a ripple faces.
 
-A sixth sum has only what things are painted. The light divided by it is smooth, so
+A sixth sum has only what things are painted and how much they shine. The light divided by it is smooth, so
 `finish.frag` can take the last grain out of the light and leave every vein of a leaf alone. It
 lets light spread only between spots of like paint, facing and distance, and no farther than chance
 explains the difference.
