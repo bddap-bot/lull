@@ -12,3 +12,15 @@ pub async fn rest() {
     })
     .await
 }
+
+/// Makes a sound without letting anybody else do anything.
+#[cfg(test)]
+pub fn at_once<T>(making: impl std::future::Future<Output = T>) -> T {
+    let mut making = std::pin::pin!(making);
+    let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        if let Poll::Ready(made) = making.as_mut().poll(&mut context) {
+            return made;
+        }
+    }
+}

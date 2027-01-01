@@ -1,7 +1,7 @@
 pub mod noise;
 mod rest;
 pub use rest::rest;
-mod synth;
+pub mod synth;
 pub mod voice;
 mod wav;
 pub use wav::{wav, wav_slowly};
@@ -36,6 +36,15 @@ pub mod vale_state;
 pub mod loam_music;
 #[path = "pieces/loam/state.rs"]
 pub mod loam_state;
+
+#[path = "pieces/washday/cloth.rs"]
+pub mod washday_cloth;
+#[path = "pieces/washday/music/mod.rs"]
+pub mod washday_music;
+#[path = "pieces/washday/state.rs"]
+pub mod washday_state;
+#[path = "pieces/washday/yard.rs"]
+pub mod washday_yard;
 
 /// Every so many hours as there are pieces, each comes once, in an order of that round's own.
 pub fn hourly_piece(epoch_seconds: u64, count: usize) -> Option<usize> {

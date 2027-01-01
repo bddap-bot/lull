@@ -6,6 +6,7 @@ pub mod nacre;
 pub mod ribbons;
 mod soundscape;
 pub mod vale;
+pub mod washday;
 
 use std::{future::Future, pin::Pin};
 
@@ -51,6 +52,7 @@ pub const CATALOG: &[Entry] = &[
     Entry::new::<ember::Ember>("Ember", "EMBER · HOLLOW WORLD"),
     Entry::new::<vale::Vale>("Vale", "VALE · OPEN RING"),
     Entry::new::<loam::Loam>("Loam", "LOAM · FOREST FLOOR"),
+    Entry::new::<washday::Washday>("Washday", "WASHDAY · TWO SHEETS"),
 ];
 
 /// How many are listed, which come first.

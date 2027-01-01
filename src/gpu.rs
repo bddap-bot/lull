@@ -276,13 +276,16 @@ pub struct Mesh {
 }
 impl Mesh {
     pub fn new(vertices: &[f32], indices: &[u16]) -> Self {
+        Self::of(
+            BufferUsage::Immutable,
+            BufferSource::slice(vertices),
+            indices,
+        )
+    }
+    fn of(usage: BufferUsage, vertices: BufferSource, indices: &[u16]) -> Self {
         let context = context();
         Self {
-            vertices: context.new_buffer(
-                BufferType::VertexBuffer,
-                BufferUsage::Immutable,
-                BufferSource::slice(vertices),
-            ),
+            vertices: context.new_buffer(BufferType::VertexBuffer, usage, vertices),
             instances: None,
             indices: context.new_buffer(
                 BufferType::IndexBuffer,
@@ -291,6 +294,17 @@ impl Mesh {
             ),
             count: indices.len() as i32,
         }
+    }
+    /// One whose vertices are laid anew for each picture.
+    pub fn moving(floats: usize, indices: &[u16]) -> Self {
+        Self::of(
+            BufferUsage::Stream,
+            BufferSource::empty::<f32>(floats),
+            indices,
+        )
+    }
+    pub fn lay(&self, vertices: &[f32]) {
+        context().buffer_update(self.vertices, BufferSource::slice(vertices));
     }
     /// The square from -1 to 1, which covers what it is drawn on.
     pub fn square() -> Self {

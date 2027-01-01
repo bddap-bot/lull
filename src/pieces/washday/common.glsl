@@ -1,0 +1,38 @@
+// Metres. x to the right along the yard, y up, z away from the eye.
+uniform mat4 View;
+uniform vec3 Eye;
+// Toward the mirrors, and their light where nothing is in its way.
+uniform vec3 Sun;
+uniform vec3 Gold;
+// What the sky sheds, and what the lit land overhead does, from the right.
+uniform vec3 Blue;
+uniform vec3 Arch;
+// How high the near sheet's hem hangs, from left to right.
+uniform vec4 Hem;
+const float TAU=6.2831853;
+
+// How much of the light the near sheet takes from a place on this side of it.
+float shaded(vec3 p) {
+ float t=(LINE.x+LINE.y*p.x-p.z)/(Sun.z-LINE.y*Sun.x);
+ if(t<0.0) return 0.0;
+ vec3 h=p+Sun*t;
+ float u=h.x-SPAN.x;
+ float at=clamp(u/SPAN.y,0.0,1.0)*3.0;
+ float hem=at<1.0?mix(Hem.x,Hem.y,at):at<2.0?mix(Hem.y,Hem.z,at-1.0):mix(Hem.z,Hem.w,at-2.0);
+ float soft=0.05+0.03*t;
+ return smoothstep(-soft,soft,h.y-hem)*(1.0-smoothstep(SPAN.z-soft,SPAN.z+soft,h.y))
+  *smoothstep(-soft,soft,u)*smoothstep(-soft,soft,SPAN.y-u);
+}
+// A film's answer to light: a shoulder for the bright, a toe for the dark.
+vec3 film(vec3 c) {
+ c=max(c,0.0)*0.62;
+ c=clamp(c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14),0.0,1.0);
+ return pow(c,vec3(1.0/2.2));
+}
+// How a face is turned to the lit land overhead.
+float arched(vec3 n) { return max(dot(n,normalize(vec3(0.62,0.50,-0.35))),0.0); }
+// Far things go over into the air before them.
+vec3 hazed(vec3 c,vec3 v,float far) {
+ vec3 air=Blue*0.50+Gold*0.13*(0.4+pow(max(dot(v,Sun),0.0),6.0));
+ return mix(c,air,1.0-exp(-max(far-20.0,0.0)*0.0012));
+}

@@ -32,6 +32,10 @@ The seventh is **[Loam · Forest floor](src/pieces/loam/README.md)**: mushrooms,
 creek under old trees, which go through the year in forty minutes. A slowly path traced picture
 holds the running water, and a synthesized guitar plays to the season.
 
+The eighth is **[Washday · Two sheets](src/pieces/washday/README.md)**: an old mended sheet and the
+one its patch was cut from, drying in a yard inside a ring world. A reed organ keeps running out of
+breath, and a slide guitar answers.
+
 ## Visit and controls
 
 The gallery is at <https://bddap-bot.github.io/lull/>.
@@ -44,7 +48,7 @@ An iPhone lets no page go full screen. There, add lull to the Home Screen from S
 Share menu and open it from its icon: it runs without the browser's bars.
 
 Press **M** to toggle sound, **F** for fullscreen, **H** to show or hide the controls,
-**1** to select the forest, **2** for Dice, **3** for Ribbons, **4** for Nacre, **5** for Ember, **6** for Vale, **7** for Loam, or **S** for hourly shuffle.
+**1** to select the forest, **2** for Dice, **3** for Ribbons, **4** for Nacre, **5** for Ember, **6** for Vale, **7** for Loam, **8** for Washday, or **S** for hourly shuffle.
 Native **Escape** exits.
 
 On the web, press **A** or **Enter** to browse pictures and again to choose.
@@ -76,7 +80,7 @@ on keyboard or pointer activity after a two-second grace period.
 `--mute` suppresses automatic native playback. `--clean` hides the controls.
 `--elk-preview` advances the scene clock for visual inspection of the encounter.
 `--measure` reports frame intervals and memory every 30 seconds.
-`--forest`, `--dice`, `--ribbons`, `--nacre`, `--ember`, `--vale` or `--loam` opens that piece; in a browser, `?piece=forest` and so on.
+`--forest`, `--dice`, `--ribbons`, `--nacre`, `--ember`, `--vale`, `--loam` or `--washday` opens that piece; in a browser, `?piece=forest` and so on.
 
 ```sh
 npm ci

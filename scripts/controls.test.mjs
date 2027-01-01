@@ -195,7 +195,7 @@ test("every choice is within reach of a thumb", { timeout: 180000 }, async () =>
   for (const box of await page.locator("#controls button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON()))) {
     assert.ok(box.left >= 0 && box.right <= 320 && box.width >= 44 && box.height >= 44, JSON.stringify(box));
   }
-  for (const [key, name] of [["Digit1", "Forest"], ["Digit4", "Nacre"], ["Digit5", "Ember"], ["Digit6", "Vale"], ["Digit7", "Loam"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
+  for (const [key, name] of [["Digit1", "Forest"], ["Digit4", "Nacre"], ["Digit5", "Ember"], ["Digit6", "Vale"], ["Digit7", "Loam"], ["Digit8", "Washday"], ["Digit3", "Ribbons"], ["KeyS", "Shuffle"], ["Digit2", "Dice"]]) {
     await tapControl(page, page.locator("#controls button", { hasText: name }));
     await page.waitForFunction((key) => document.querySelector(`[data-key=${key}]`).ariaPressed === "true", key);
     assert.deepEqual(await pressed(), [key, "KeyM"]);
@@ -208,7 +208,7 @@ test("every choice is within reach of a thumb", { timeout: 180000 }, async () =>
 });
 
 test("the keyboard still works, and a click on the control starts sound", { timeout: 180000 }, async () => {
-  const page = await open(await inChromium(), { viewport: { width: 640, height: 360 } }, { script: () => { const began = performance.now(); Date.now = () => 1699999200000 + performance.now() - began; } });
+  const page = await open(await inChromium(), { viewport: { width: 640, height: 360 } }, { script: () => { const began = performance.now(); Date.now = () => 1700006400000 + performance.now() - began; } });
   await page.keyboard.press("f");
   await page.waitForFunction(() => document.fullscreenElement !== null);
   await page.keyboard.press("f");
@@ -338,7 +338,7 @@ test("Nacre opens directly, owns its sound, and participates in hourly selection
     piece: "nacre",
     script: () => {
       const began = performance.now();
-      globalThis.wall = 1699995600000;
+      globalThis.wall = 1700326800000;
       Date.now = () => wall + performance.now() - began;
       globalThis.activeSources = new Set();
       const start = AudioBufferSourceNode.prototype.start;
@@ -373,13 +373,13 @@ test("Nacre opens directly, owns its sound, and participates in hourly selection
   await page.waitForFunction(() => selection[0] === 3 && activeSources.size > 0 && [...activeSources].every((s) => !s.loop));
   await page.keyboard.press("m");
   await page.waitForFunction(() => activeSources.size === 0, null, { timeout: 3000, polling: 50 });
-  await page.evaluate(() => { wall = 1699992000000; });
+  await page.evaluate(() => { wall = 1700323200000; });
   await page.waitForTimeout(300);
   assert.deepEqual(await page.evaluate(() => selection), [3, 0, 2]);
   await page.keyboard.press("s");
   // The forest comes last: it keeps its loops going in silence.
-  for (const [hour, piece] of [5, 3, 4, 2, 1, 6, 0].entries()) {
-    const seconds = 1699992000 + hour * 3600;
+  for (const [hour, piece] of [5, 7, 4, 2, 6, 3, 1, 0].entries()) {
+    const seconds = 1700323200 + hour * 3600;
     await page.evaluate((seconds) => { wall = seconds * 1000; }, seconds);
     await page.waitForFunction((piece) => selection[0] === piece && selection[1] === 1, piece);
     assert.equal(await page.evaluate(() => activeSources.size), 0);
