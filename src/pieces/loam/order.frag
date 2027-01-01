@@ -46,8 +46,9 @@ void main() {
  // One of the stop before, and all that the lens spread it over.
  // How far that is, only the picture before would know: looked for close by, and as far as most are spread.
  float was=texture2D(Before,At).g;
- for(int k=0;k<16;k++) if(was>=0.0) {
-  float turn=float(k)*0.7853982,wide=k<8?1.5:5.0*Size.y/1080.0;
+ float most=max(1.5,Lens.z/Lens.w/Lens.y*0.5*Size.y); // What is farthest off is spread so wide.
+ for(int k=0;k<24;k++) if(was>=0.0) {
+  float turn=float(k)*0.7853982,wide=k<8?1.5:k<16?0.5*most:most;
   was=texture2D(Before,(floor(At*Size+vec2(cos(turn),sin(turn))*wide)+0.5)/Size).g;
  }
  if(was<0.0) turns=2.0;

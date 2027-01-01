@@ -41,7 +41,7 @@ void main() {
    if(under) c=mix(c,vec3(0.24,0.17,0.09),0.55);
   } else if(Seed.x<1.5) {
    // Brimstone.
-   c=(under?vec3(0.50,0.56,0.26):vec3(0.70,0.69,0.10))*(0.88+0.2*mottle);
+   c=(under?vec3(0.33,0.37,0.19):vec3(0.44,0.43,0.11))*(0.75+0.4*mottle);
    c=mix(c,vec3(0.55,0.22,0.04),spot(p,first?vec2(0.52,0.30):vec2(0.36,-0.34),0.035));
   } else if(Seed.x<2.5) {
    // Holly blue, silver below.
@@ -53,7 +53,7 @@ void main() {
    c=under?vec3(0.62,0.62,0.44):vec3(0.74,0.74,0.70);
    if(first&&!under) c=mix(c,vec3(0.06),max(smoothstep(1.32,1.40,p.x+p.y*0.75),spot(p,vec2(0.62,0.22),0.05)));
   }
-  c*=1.0-0.35*vein*(Seed.x>0.5?0.5:1.0);
+  c*=1.0-0.35*vein*(Seed.x>0.5?0.8:1.0);
   c*=1.0-0.5*(1.0-smoothstep(0.0,0.16,p.x));
   through=c*vec3(0.55,0.50,0.38);
  }

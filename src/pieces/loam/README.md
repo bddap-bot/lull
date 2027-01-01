@@ -37,10 +37,14 @@ through a real scene. What moves is drawn anew each frame inside it.
 
 **The scene** is triangles: `ground.rs` has the land, trunks and rocks, `grow.rs` leaves, moss, ferns
 and twigs, `fungi.rs` twenty kinds of mushroom at three ages, each with its months, whether it
-grows on earth or wood, and years in which it stays away. `scene.rs` lays some fifteen thousand of them out for a stop. A leaf falls
-in one autumn, stays where it fell and rots there for most of a year; mushrooms stand for a few
-stops; the snow is a sheet laid lower as it thaws. Whatever is random is drawn from the stop or the
-year, so no two years are the same.
+grows on earth or wood, and years in which it stays away. `scene.rs` lays them out for a stop. Old
+litter comes in heaps in which every leaf has settled on those under it (`mat`), with single leaves
+over them. A leaf falls in one autumn, stays where it fell and rots there for most of a year;
+mushrooms stand for a few stops, with a few leaves at their feet that come and go with them; the snow
+is a sheet that smooths over what is small, laid lower as it thaws. Leaves, mushrooms and plants that
+come from one shape are each stretched and leaned in their own way (`unlike`). That makes no ray
+slower, for a ray is carried into the shape's own space anyway. Whatever is random is drawn from the
+stop or the year, so no two years are the same.
 
 **Developing** (`plate.rs`). `tree.rs` boxes the triangles of each shape, and then all that stands,
 for rays to find their way through. A fragment shader follows them (`walk.glsl`, `stuff.glsl`,
@@ -55,7 +59,9 @@ picture is five layers, kept apart so that they can still be lit and moved:
 A sixth sum has only what things are painted and how much they shine. The light divided by it is smooth, so
 `finish.frag` can take the last grain out of the light and leave every vein of a leaf alone. It
 lets light spread only between spots of like paint, facing and distance, and no farther than chance
-explains the difference.
+explains the difference. Its last pass smooths what the lens has blurred as far as it has blurred it.
+How far off a blurred edge is gets decided there too: the sun's shadows are looked up at that distance
+later, so it is that of one side or of the other, never the empty air between.
 
 **Showing** (`show.frag`) adds the sun back through the shadows of the crowns as they sway this
 moment, spread as the lens has spread the colors it falls on (`sunned.frag`), and through the mist. The creek (`stream.rs`) runs on the graphics card: where the water goes

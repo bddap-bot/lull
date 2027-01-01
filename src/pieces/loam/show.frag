@@ -31,31 +31,32 @@ uniform highp sampler2D Order;
 
 // How far off things are is not to be mixed over an edge, for in between is nothing.
 float far(sampler2D from,vec2 at) { return unkept(texture2D(from,(floor(at*Size)+0.5)/Size).a); }
-// How wide the lens blurs what is seen here, be it something nearer that is spread over this from beside it.
-float spread(sampler2D from,vec2 at) {
- float wide=blur(far(from,at),Lens,Size.y),unit=Size.y/1080.0;
- for(int k=0;k<8;k++) {
-  float turn=float(k)*0.7853982,off=(mod(float(k),2.0)<0.5?2.5:6.0)*unit;
-  float there=blur(far(from,at+vec2(cos(turn),sin(turn))*off/Size),Lens,Size.y);
-  wide=max(wide,there*smoothstep(0.6*off,1.2*off,there));
- }
- return max(wide,1.4);
-}
 // What the sun does, and how far off. The lens has mixed the colors, so it mixes the sun on them too,
 // and with how far off they are the mist before them.
 vec4 sunned(sampler2D from,sampler2D sun,vec2 at) {
- vec4 here=texture2D(from,at); float wide=spread(from,at),sum=texture2D(sun,at).a,mixed=here.a;
+ // How wide it blurs what is seen here, be it something nearer that is spread over this from beside it.
+ float own=blur(far(from,at),Lens,Size.y),wide=max(own,1.4),unit=Size.y/1080.0,many=1.0;
+ vec4 here=texture2D(from,at); float mixed=here.a,sum=texture2D(sun,at).a;
  for(int k=0;k<8;k++) {
-  float turn=float(k)*2.4; vec2 off=vec2(cos(turn),sin(turn))*wide*sqrt((float(k)+1.0)/9.0);
-  sum+=texture2D(sun,at+off/Size).a;
-  if(k<4) mixed+=texture2D(from,at+off*1.4/Size).a;
+  float turn=float(k)*0.7853982,off=(mod(float(k),2.0)<0.5?2.5:6.0)*unit;
+  float there=texture2D(from,(floor(at*Size+vec2(cos(turn),sin(turn))*off)+0.5)/Size).a,spread=max(own,blur(unkept(there),Lens,Size.y));
+  wide=max(wide,spread*smoothstep(0.6*off,1.2*off,spread));
+  // What is farther off is not spread over what is nearer.
+  float part=smoothstep(0.6*off,1.2*off,there<here.a?spread:own); mixed+=there*part; many+=part;
  }
- return vec4(here.rgb*sum/9.0,unkept(mixed/5.0));
+ vec2 way=start(gl_FragCoord.xy); float looks=wide<3.0?3.0:6.0;
+ for(int k=0;k<6;k++) {
+  if(float(k)>=looks) break;
+  way=TURN*way;
+  sum+=texture2D(sun,at+way*(sqrt((float(k)+0.5)/looks)*1.5*wide)/Size).a;
+ }
+ return vec4(here.rgb*sum/(looks+1.0),unkept(mixed/many));
 }
 
 // The creek is drawn with one look through each pixel, so a glint thinner than that is a broken line.
 // The lens blurs it too.
-vec3 creek(sampler2D from,vec2 at,float far) {
+vec3 creek(sampler2D from,vec2 at,float far,float seen) {
+ if(seen<=0.0) return vec3(0);
  vec3 here=texture2D(from,at).rgb,round_=vec3(0); float wide=blur(far,Lens,Size.y),off=max(clamp(Size.y/2160.0,0.5,0.75)*1.4,0.7*wide);
  for(int k=0;k<8;k++) { float turn=float(k)*2.4; round_+=0.125*texture2D(from,at+vec2(cos(turn),sin(turn))*off*(k<4?0.55:1.0)/Size).rgb; }
  return mix(min(here,round_*1.5+0.01),round_,0.75+0.15*smoothstep(1.0,4.0,wide));
@@ -97,7 +98,6 @@ void main() {
  vec3 d=normalize(Ahead+Right*on.x+Up*on.y);
  float speck=hash(gl_FragCoord.xy+fract(Time*7.13)*vec2(191.0,83.0));
  vec4 flying=texture2D(Flying,at);
- vec3 c=light(texture2D(Sky,at),sunned(Lit,Stream,at),creek(Stream,at,far(Lit,at)),d,Sun,Sunlight,Above,Air.x,speck,flying)*Air.y;
 #ifdef PASSING
  float gone=Passed.y;
  if(Passed.z>1.5) {
@@ -105,15 +105,28 @@ void main() {
   if(when>0.0) gone=smoothstep(when-SOFT,when+SOFT,Passed.x);
  } else if(Passed.z>0.5) {
   gone=0.0;
-  for(int k=0;k<5;k++) {
-   vec2 by=k<4?vec2(mod(float(k),2.0)<0.5?-0.5:0.5,k<2?-0.5:0.5):vec2(0);
+  // The order is that of sharp things, and the lens spreads them.
+  float wide=max(0.7,blur(min(far(Lit,at),60.0),Lens,Size.y)); vec2 way=start(gl_FragCoord.xy);
+  for(int k=0;k<6;k++) {
+   way=TURN*way; vec2 by=way*(sqrt((float(k)+0.5)/6.0)*wide);
    float when=texture2D(Order,(floor(at*Size+by)+0.5)/Size).b*(1.0-TURNING);
-   gone+=0.2*(when>1.0-TURNING?smoothstep(DARKEST.x,DARKEST.y,Passed.y):smoothstep(when,when+TURNING,Passed.y));
+   gone+=(when>1.0-TURNING?smoothstep(DARKEST.x,DARKEST.y,Passed.y):smoothstep(when,when+TURNING,Passed.y));
   }
+  gone/=6.0; // Only now, for it has to come to 1.
  }
+#else
+ float gone=1.0;
+#endif
+ vec3 c=vec3(0);
+ if(gone>0.0) {
+  vec4 sky=texture2D(Sky,at);
+  c=light(sky,sunned(Lit,Stream,at),creek(Stream,at,far(Lit,at),sky.a),d,Sun,Sunlight,Above,Air.x,speck,flying)*Air.y;
+ }
+#ifdef PASSING
  if(gone<1.0) {
   vec2 was=0.5+(At-0.5)*Crop.zw;
-  vec3 a=light(texture2D(SkyA,was),sunned(LitA,StreamA,was),creek(StreamA,was,far(LitA,was)),d,SunA,SunlightA,AboveA,AirA.x,speck,flying);
+  vec4 skyA=texture2D(SkyA,was);
+  vec3 a=light(skyA,sunned(LitA,StreamA,was),creek(StreamA,was,far(LitA,was),skyA.a),d,SunA,SunlightA,AboveA,AirA.x,speck,flying);
   c=mix(a*AirA.y,c,gone);
  }
 #endif
@@ -134,7 +147,7 @@ void main() {
  c=max(c-0.004,0.0);
  c=c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14);
  c=pow(clamp(c,0.0,1.0),vec3(1.0/2.2));
- c=mix(c,c*c*(3.0-2.0*c),0.25);
+ c=mix(c,c*c*(3.0-2.0*c),0.45);
  float fleck=hash(gl_FragCoord.xy*0.73+fract(Time*3.77)*vec2(57.0,229.0))+speck-1.0;
  c+=fleck*0.020*(1.0-0.6*c);
  if(Made.y>0.0) { // A line that fills.

@@ -11,7 +11,7 @@ void main() {
  float there=unkept(texture2D(Lit,gl_FragCoord.xy/Size).a),here=length(Place-Eye);
  float r=dot(On,On);
  // What glows is a small lamp in the haze round it.
- float shape=Glow>0.0?exp(-r*50.0)+0.16*exp(-r*7.0)*(1.0-r):1.0-smoothstep(0.55,1.0,r);
+ float shape=Glow>0.0?exp(-r*50.0)+0.16*exp(-r*7.0)*(1.0-r):exp(-r*3.2)*(1.0-r);
  float a=Cover*max(shape,0.0)*(1.0-smoothstep(there-0.1,there+0.3,here));
  if(a<0.0005) discard;
  vec3 v=normalize(Place-Eye);

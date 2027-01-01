@@ -10,7 +10,7 @@ uniform sampler2D Lit;
 uniform sampler2D Ground; // What the sun does to what it lies on.
 void main() {
  // Each moment looks past another spot, so that where it goes in among others it has a soft edge.
- float there=unkept(texture2D(Lit,(gl_FragCoord.xy+Seed.zw*5.0)/Size).a),here=length(At-Eye);
+ float there=unkept(texture2D(Lit,(gl_FragCoord.xy+Seed.zw*5.0*max(1.0,Size.y/1100.0))/Size).a),here=length(At-Eye);
  float before=1.0-smoothstep(there+0.05,there+0.40,here);
  if(before<=0.0) discard;
  vec3 n=normalize(Faces),v=normalize(At-Eye); bool behind=dot(n,v)>0.0; if(behind) n=-n;

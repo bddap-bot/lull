@@ -38,14 +38,14 @@ impl Cut {
             ];
         }
         // As much more as the lens may blur it by.
-        let more = 0.004;
+        let more = [0, 1].map(|i| told[2] / told[3] / told[i] * 0.5);
         Self {
             foot: on(moving.from),
             rect: [
-                rect[0] - more,
-                rect[1] - more,
-                rect[2] + more,
-                rect[3] + more,
+                rect[0] - more[0],
+                rect[1] - more[1],
+                rect[2] + more[0],
+                rect[3] + more[1],
             ],
             moving,
         }
@@ -133,6 +133,10 @@ impl Rise {
             // Fast at first, and wider only as it opens.
             let tall = 1. - (1. - grown).powi(3);
             let wide = tall * (0.7 + 0.3 * smoothstep(0.3, 1., grown));
+            // How far off is what of it is nearest: a cap may hang out before what it stands on.
+            let from = cut.moving.from.distance(EYE);
+            let corners = cut.moving.bounds.corners().map(|p| p.distance(EYE));
+            let near = corners.into_iter().fold(f32::MAX, f32::min);
             let told: [f32; TOLD] = uniforms(&[
                 &view(to.size),
                 &to.light.told(),
@@ -140,7 +144,7 @@ impl Rise {
                 &cut.rect,
                 &cut.foot,
                 &[wide, tall, cut.moving.which as f32],
-                &[(cut.moving.foot.distance(EYE) - cut.moving.from.distance(EYE)) * (1. - tall)],
+                &[near + (from - near) * (1. - tall)],
             ]);
             self.program.draw(&self.square, &seen, &told, 1);
         }

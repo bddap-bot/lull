@@ -25,25 +25,17 @@ vec4 light(vec2 at) {
  if(Part>0.5) return vec4(c.rgb/max(c.a,1e-4),min(c.a,1.0));
  return vec4(c.rgb/Turns.x/paint(at),c.a/Turns.x);
 }
-// How far a pixel is that shows an edge, however blurred: as one side of it or the other, for
-// between them there is nothing for the sun to fall on.
-float sided(vec2 at,float apart) {
- vec2 e=apart/Size; float all[25]; float own=texture2D(Far,at).a/Turns.z,least=9.0,most=0.0;
- for(int k=0;k<25;k++) {
-  float a=texture2D(Far,at+(vec2(mod(float(k),5.0),floor(float(k)/5.0))-2.0)*e).a/Turns.z;
-  all[k]=a; least=min(least,a); most=max(most,a);
+float softness(vec2 at) { return max(0.55*blur(unkept(texture2D(Far,at).a/Turns.z),Lens,Size.y),0.32*clamp(Size.y/2160.0,0.8,1.0)); }
+// The same with what is spread over this from beside it: between two depths the mean of them may be sharp
+// where neither is.
+float soft(vec2 at) {
+ float most=softness(at),unit=Size.y/2160.0;
+ for(int k=0;k<8;k++) {
+  float turn=float(k)*0.7853982,off=(mod(float(k),2.0)<0.5?4.0:10.0)*unit,there=softness(at+vec2(cos(turn),sin(turn))*off/Size);
+  most=max(most,there*smoothstep(0.25*off,0.5*off,there));
  }
- if(most-least<0.012) return own;
- float best=own,much=0.0;
- for(int k=0;k<25;k++) {
-  float a=all[k],like=0.0;
-  for(int j=0;j<25;j++) like+=max(0.0,1.0-abs(all[j]-a)*80.0);
-  like*=exp(-abs(a-own)*12.0);
-  if(like>much) { much=like; best=a; }
- }
- return best;
+ return most;
 }
-float softness(vec2 at) { return max(0.42*blur(unkept(texture2D(Far,at).a/Turns.z),Lens,Size.y),0.62*clamp(Size.y/2160.0,0.8,1.0)); }
 void main() {
  vec2 e=1.0/Size;
  vec4 here=light(At);
@@ -59,15 +51,20 @@ void main() {
  if(Pass.w>1.5) {
   // What the lens has blurred is smooth, however few rays went through it, and nothing is sharper than
   // glass and film would have it. The looks lie in no rows, or the noise would.
-  float reach=softness(At);
-  vec4 all=here; float whole=1.0;
+  float reach=soft(At);
+  vec4 all=here; float whole=1.0,near=here.a,back=near;
   for(int k=0;k<24;k++) {
    float turn=float(k)*2.4,out_=2.5*sqrt((float(k)+0.5)/24.0);
    vec2 at=At+vec2(cos(turn),sin(turn))*out_*e*reach;
-   float w=exp(-out_*out_*0.30)*smoothstep(0.2,0.8,softness(at)/reach);
-   all.rgb+=light(at).rgb*w; whole+=w;
+   float w=exp(-out_*out_*0.30)*mix(0.45,1.0,smoothstep(0.2,0.8,softness(at)/reach));
+   vec4 s=light(at); all+=s*w; whole+=w; near=min(near,s.a); back=max(back,s.a);
   }
   vec3 seen=all.rgb/whole;
+  // Where it is sharp what is small stands out from what is round it, but no farther than that goes, and
+  // not before the noise is gone.
+  vec3 round_=vec3(0),low=vec3(1e5),high=vec3(0);
+  for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) { vec3 s=light(At+vec2(x,y)*1.5*e).rgb; round_+=s/9.0; low=min(low,s); high=max(high,s); }
+  seen=mix(seen,clamp(here.rgb+0.9*(here.rgb-round_),0.85*low,1.15*high),(1.0-smoothstep(0.35,0.9,reach))*smoothstep(16.0,64.0,Turns.x)*(1.0-Part));
   if(Turns.w>0.5) {
    // Where the sun burns, an edge mixed evenly is all burnt: there the darker side counts for more.
    vec3 even=vec3(0); float much=0.0,most=0.0;
@@ -77,7 +74,10 @@ void main() {
    }
    seen=mix(seen,even/much,smoothstep(0.8,2.5,most)*(1.0-smoothstep(0.4,1.2,reach)));
   }
-  gl_FragColor=vec4(seen,Turns.w>0.5?sided(At,1.0+0.7*reach):here.a); return;
+  // A blurred edge is as far as one side of it or the other, for between them there is nothing for the
+  // sun to fall on. What mixes the sun on both is the picture as it is seen.
+  float far=all.a/whole,wide=back-near; far=mix(far,far*2.0<near+back?near-0.1*wide:back+0.1*wide,smoothstep(0.006,0.018,wide));
+  gl_FragColor=vec4(seen,Turns.w>0.5?far:Part>0.5?here.a:all.a/whole); return;
  }
  vec4 plain=texture2D(Plain,At)/Turns.y; float far=texture2D(Far,At).a/Turns.z;
  // How bright it is round here and how much that varies: a pixel far outside of that is noise.
@@ -93,10 +93,11 @@ void main() {
  // Nor is one much brighter than the rest a light of its own.
  float most=Pass.z>0.5&&Turns.w<0.5?2.2*mean+0.02:1e5;
  here.rgb*=min(1.0,most/max(tone(here.rgb),1e-5));
- vec3 sum=here.rgb*own; float total=own;
+ vec3 sum=here.rgb*own; float total=own,deep=here.a,parts=1.0,wide=Turns.w>0.5?max(soft(At)*1.6,0.3):0.0;
  for(int y=-2;y<=2;y++) for(int x=-2;x<=2;x++) if(x!=0||y!=0) {
   vec2 o=vec2(x,y),at=At+o*e*Pass.x; vec4 s=light(at); s.rgb*=min(1.0,most/max(tone(s.rgb),1e-5));
   if(Part>0.5&&s.a<=0.0) continue;
+  if(wide>0.0) { float with=exp(-dot(o,o)*Pass.x*Pass.x/wide/wide); deep+=s.a*with; parts+=with; }
   float unlike=(tone(s.rgb)-level)*near,w=0.14*exp(-dot(o,o)*0.35-unlike*unlike);
   if(Part<0.5) {
    vec4 p=texture2D(Plain,at)/Turns.y; vec3 off=abs(p.rgb-plain.rgb)/(p.rgb+plain.rgb+0.03);
@@ -106,5 +107,6 @@ void main() {
  }
  sum/=total;
  if(Pass.w>0.5) { if(Part<0.5) sum*=painted(At); else here.a=1.0; }
+ if(wide>0.0) here.a=deep/parts;
  gl_FragColor=vec4(sum,here.a);
 }

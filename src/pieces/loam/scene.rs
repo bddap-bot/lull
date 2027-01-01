@@ -23,7 +23,7 @@ pub struct Texels {
     pub faces: Vec<f32>,
 }
 /// Rows of both, so that neither has to move as it grows, which would take twice its room.
-const ROWS: [usize; 2] = [888, 3200];
+const ROWS: [usize; 2] = [913, 3209];
 pub struct Store {
     texels: Texels,
     shapes: Vec<Kept>,
@@ -167,6 +167,8 @@ pub struct Library {
     rocks: Range<usize>,
     /// Of each tree, from flat to curled.
     leaves: Range<usize>,
+    /// Leaves that have sunk together.
+    mats: Range<usize>,
     litter: Range<usize>,
     crumbs: Range<usize>,
     moss: Range<usize>,
@@ -177,7 +179,7 @@ pub struct Library {
     grasses: Range<usize>,
     sprouts: Range<usize>,
     flowers: Range<usize>,
-    /// Of each of `SPIRES`, `ALIKE` many.
+    /// Of each of `SPIRES`, `SPIRES_ALIKE` many.
     foxgloves: Range<usize>,
     acorns: Range<usize>,
     cones: Range<usize>,
@@ -195,16 +197,22 @@ fn patch(x: f32, away: f32) -> (i32, i32) {
     ((x * 4.).floor() as i32, (away * 4.).floor() as i32)
 }
 /// Where foxgloves stand, and how large.
-const FOXGLOVES: [(f32, f32, f32); 6] = [
-    (-3.0, 18.2, 0.95),
-    (-3.7, 19.6, 1.05),
-    (-2.8, 21.2, 1.1),
-    (4.0, 23.6, 1.05),
-    (3.2, 22.6, 0.85),
-    (-9.4, 18.2, 0.8),
+const FOXGLOVES: [(f32, f32, f32); 5] = [
+    (-4.9, 20.4, 0.80),
+    (-3.6, 22.3, 0.95),
+    (-6.1, 22.9, 0.90),
+    (4.3, 24.6, 0.95),
+    (-10.4, 19.6, 0.75),
 ];
 const CURLS: usize = 5;
-const ALIKE: usize = 2;
+/// How many patches of sunken litter are shaped, and how wide each is.
+const MATS: usize = 8;
+const MAT: f32 = 2.1;
+/// Of each kind at each age, so many shapes, and so many of each stage of a foxglove.
+const ALIKE: usize = 3;
+const SPIRES_ALIKE: usize = 2;
+/// How deep snow is, of 1, when it hides the ground.
+const DEEP: f32 = 0.5;
 /// The kinds that stand through the snow.
 fn wintry() -> impl Iterator<Item = usize> {
     (0..KINDS.len()).filter(|which| KINDS[*which].wintry)
@@ -236,7 +244,7 @@ impl Making<'_> {
 
 /// Trees that stand in sight: across, away, how thick, how many roots, and how finely shaped.
 pub const TRUNKS: [(f32, f32, f32, usize, usize); 9] = [
-    (9.6, 20.5, 3.1, 6, 420),
+    (11.9, 22.5, 3.1, 6, 320),
     (-13.5, 38., 2.3, 5, 200),
     (1.5, 56., 2.0, 5, 160),
     (15.5, 50., 2.2, 5, 160),
@@ -310,7 +318,7 @@ impl Library {
             .many(shapes.len(), |i| shapes[i as usize].clone())
             .await;
         let rock_snow = making
-            .many(shapes.len(), |i| shapes[i as usize].snowed(0.30, 0.80))
+            .many(shapes.len(), |i| shapes[i as usize].snowed(0.42, 0.62))
             .await;
         let tops = |shape: &Shape| {
             let around = |p: Vec3| (p.x.hypot(p.z)).min(1.);
@@ -334,6 +342,7 @@ impl Library {
                     grow::leaf(TREES[tree], i * 7 + 3, 0.12 + 0.24 * curl as f32)
                 })
                 .await,
+            mats: making.many(MATS, |i| grow::mat(i + 1, 26, MAT)).await,
             litter: making.many(4, |i| grow::litter(i + 1, 46, 2.6)).await,
             crumbs: making.many(4, |i| grow::crumbs(i + 1, 90, 1.5)).await,
             moss: making
@@ -359,10 +368,10 @@ impl Library {
             sprouts: making
                 .many(9, |i| grow::sprout(i + 1, 3 + i % 4, 1.1 + 0.14 * i as f32))
                 .await,
-            flowers: making.many(4, |i| grow::windflower(i + 1)).await,
+            flowers: making.many(8, |i| grow::windflower(i + 1)).await,
             foxgloves: making
-                .many(SPIRES.len() * ALIKE, |i| {
-                    let (spire, own) = (i as usize / ALIKE, i as usize % ALIKE);
+                .many(SPIRES.len() * SPIRES_ALIKE, |i| {
+                    let (spire, own) = (i as usize / SPIRES_ALIKE, i as usize % SPIRES_ALIKE);
                     grow::foxglove(own as u64 + 1, SPIRES[spire])
                 })
                 .await,
@@ -379,10 +388,6 @@ impl Library {
                 .many(wintry().count() * AGES * ALIKE, |i| {
                     let which = wintry().nth(i as usize / (AGES * ALIKE)).unwrap();
                     let on = grown(which * AGES * ALIKE + i as usize % (AGES * ALIKE));
-                    let on = match KINDS[which].body {
-                        Body::Ball => on.stopped(),
-                        _ => on,
-                    };
                     on.snowed(0.07, 0.45)
                 })
                 .await
@@ -399,11 +404,6 @@ impl Library {
 }
 
 impl Library {
-    /// How high the snow lies at its middling depth.
-    fn lies(&self, x: f32, away: f32) -> f32 {
-        ground::drifted(x, away) + 0.12
-    }
-
     /// Where the stones among these are, and how big.
     pub fn stones(&self, things: &[Thing]) -> Vec<super::stream::Stone> {
         things
@@ -454,6 +454,24 @@ struct Scatter<'a> {
 /// How far from the middle of the picture anything is seen, by how far away it is.
 fn edge(away: f32) -> f32 {
     0.72 * away + 3.5
+}
+
+/// Stretched, pressed and pushed askew by about so much, for no two that come of one shape to be alike.
+fn unlike(slot: u64, much: f32) -> Mat4 {
+    let c = |k: u64| (chance(slot, k + 500) - 0.5) * much;
+    Mat4::from_cols(
+        vec3(1. + c(0), 0., 0.5 * c(1)).extend(0.),
+        vec3(0.8 * c(2), 1. + c(3), 0.8 * c(4)).extend(0.),
+        vec3(0.5 * c(5), 0., 1. + c(6)).extend(0.),
+        Vec3::ZERO.extend(1.),
+    )
+}
+
+/// Whether moss covers the ground there.
+fn mossy(x: f32, away: f32) -> bool {
+    let field = fractal(x * 0.33 + 50., away * 0.33, 3);
+    let damp = 0.22 * (-((x - course(away)).abs() - 2.4).max(0.) * 0.35).exp();
+    field + damp > 0.60
 }
 
 /// Turned so that its y stands along `normal`.
@@ -576,9 +594,7 @@ impl Scatter<'_> {
             let k = 200_000 + i as u64;
             let x = x + wide * (chance(k, 0) - 0.5);
             let away = away + wide * (chance(k, 1) - 0.5);
-            let field = fractal(x * 0.33 + 50., away * 0.33, 3);
-            let damp = 0.22 * (-((x - course(away)).abs() - 2.4).max(0.) * 0.35).exp();
-            if Self::dry(x, away) && field + damp > 0.60 {
+            if Self::dry(x, away) && mossy(x, away) {
                 let at = vec3(x, height(x, away) - 0.02, -away);
                 lay(
                     self,
@@ -653,12 +669,59 @@ impl Scatter<'_> {
         }
     }
 
-    /// The litter. Each leaf falls in one autumn, lies where it fell, and rots where it lies.
+    /// The litter. Each leaf falls in one autumn, lies where it fell, and rots where it lies: most of it
+    /// sunk together, some still loose on top.
     async fn litter(&mut self) {
         let (leaves, patches) = (self.library.leaves.clone(), self.library.litter.clone());
-        let count = 9000;
+        let mats = self.library.mats.clone();
         for year in [self.now.year.wrapping_sub(1), self.now.year] {
-            for i in 0..count {
+            rest().await;
+            let mut cells = Vec::new();
+            let mut away = 3.6_f32;
+            while away < 36. {
+                let wide = 1.30 * (0.85 + 0.014 * away);
+                let across = (edge(away) / wide) as i32 + 1;
+                cells.extend((-across..=across).map(|i| (i as f32 * wide, away, wide)));
+                away += wide * 0.9;
+            }
+            for (i, (x, away, wide)) in cells.into_iter().enumerate() {
+                let slot = year.wrapping_mul(100_000).wrapping_add(50_000 + i as u64);
+                let c = |k: u64| chance(slot, k);
+                let (x, away) = (
+                    x + wide * 0.8 * (c(0) - 0.5),
+                    away + wide * 0.8 * (c(1) - 0.5),
+                );
+                let fell = year * STOPS + [5, 6, 6, 7][(c(20) * 4.) as usize];
+                if fell > self.now.stop || on_log(x, away).is_some() {
+                    continue;
+                }
+                let lain = (self.now.stop - fell) as f32;
+                let over = (x - course(away)).abs() - breadth(away);
+                // Moss grows through it where it is thin.
+                if lain > 12. + 4. * c(21) || over < 0.45 || mossy(x, away) && c(23) < 0.7 {
+                    continue;
+                }
+                let old = (lain / 9. + 0.12 * (c(22) - 0.5)).clamp(0., 1.);
+                // It lies as the ground does over its whole width.
+                let e = 0.3 * MAT;
+                let high = |dx: f32, da: f32| height(x + dx, away + da);
+                let (l, r, n, f) = (high(-e, 0.), high(e, 0.), high(0., -e), high(0., e));
+                let normal = vec3(l - r, 2. * e, f - n).normalize();
+                let y = 0.5 * high(0., 0.) + 0.125 * (l + r + n + f);
+                let scale = vec3(if c(24) < 0.5 { -1. } else { 1. }, 1.2 - 0.6 * old, 1.)
+                    * (0.9 + 0.3 * c(25));
+                self.things.push(Thing {
+                    shape: mats.start + (c(26) * mats.len() as f32) as usize,
+                    placed: Mat4::from_scale_rotation_translation(
+                        scale,
+                        upright(normal, c(27) * TAU),
+                        vec3(x, y + 0.02 - 0.05 * old, -away),
+                    ),
+                    seed: [c(32), old, c(33)],
+                    rises: None,
+                });
+            }
+            for i in 0..2600 {
                 if i % 400 == 0 {
                     rest().await;
                 }
@@ -677,27 +740,28 @@ impl Scatter<'_> {
                 let (x, away) = Self::spot(slot, 4., 34.);
                 let wood = on_log(x, away);
                 let wet = !Self::dry(x, away);
-                if wet && c(23) < 0.86 || wood.is_some() && c(23) < 0.6 {
+                if wet && c(23) < 0.5 || wood.is_some() && c(23) < 0.6 {
                     continue;
                 }
-                let tree = (c(24).powf(1.3) * TREES.len() as f32) as usize;
-                let curl = ((c(25) * (1. - 0.8 * old)) * CURLS as f32) as usize;
-                let layer = 0.26 * c(26) * (1. - 0.75 * old);
-                let y = wood.unwrap_or_else(|| height(x, away)) + 0.035 + layer;
+                let tree = (c(24).powf(1.8) * TREES.len() as f32) as usize;
+                let curl = ((c(25) * (1. - 0.6 * old)) * CURLS as f32) as usize;
+                let layer = 0.05 + 0.11 * c(26) * (1. - 0.6 * old);
+                let y = wood.unwrap_or_else(|| height(x, away)) + layer;
                 let normal = if wood.is_some() { Vec3::Y } else { up(x, away) };
-                let loose = 0.75 * (1. - 0.7 * old);
+                let loose = 0.45 * (1. - 0.6 * old);
                 let turned = upright(normal, c(27) * TAU)
                     * Quat::from_rotation_x(
-                        (c(28) - 0.5) * loose + if c(29) < 0.25 { PI } else { 0. },
+                        (c(28) - 0.5) * loose + if c(29) < 0.35 { PI } else { 0. },
                     )
                     * Quat::from_rotation_z((c(30) - 0.5) * loose);
-                self.put(
-                    leaves.start + tree * CURLS + curl,
-                    vec3(x, y, -away),
-                    turned,
-                    0.85 + 0.35 * c(31) + 0.004 * away,
-                    [c(32), old, c(33)],
-                );
+                self.things.push(Thing {
+                    shape: leaves.start + tree * CURLS + curl,
+                    placed: Mat4::from_rotation_translation(turned, vec3(x, y, -away))
+                        * unlike(slot, 0.35)
+                        * Mat4::from_scale(Vec3::splat(0.75 + 0.4 * c(31) + 0.004 * away)),
+                    seed: [c(32), old, c(33)],
+                    rises: None,
+                });
             }
         }
         // Farther off, whole patches at a time.
@@ -760,13 +824,14 @@ impl Scatter<'_> {
     fn greens(&mut self) {
         let season = self.now.season as usize;
         let l = self.library;
+        let first = self.things.len();
         // How many of its full number of each show, and how yellow they are, through the year.
         let ferns = [0., 0.1, 0.5, 1., 1., 1., 1., 0.9, 0.5, 0., 0., 0.];
         let fern_old = [0.9, 0., 0., 0., 0.05, 0.3, 0.75, 1., 1., 1., 1., 1.];
         let sorrel = [0.3, 0.7, 1., 1., 1., 0.9, 0.7, 0.5, 0.3, 0.05, 0., 0.05];
-        let grass = [0.5, 0.7, 1., 1., 1., 1., 0.9, 0.8, 0.6, 0.4, 0.35, 0.4];
-        let grass_old = [0.8, 0.4, 0.1, 0., 0.1, 0.25, 0.45, 0.6, 0.75, 0.9, 1., 0.95];
-        let flowers = [0., 0.8, 1., 0., 0., 0., 0., 0., 0., 0., 0., 0.];
+        let grass = [0.5, 0.7, 1., 1., 1., 1., 0.9, 0.8, 0.6, 0.35, 0.15, 0.2];
+        let grass_old = [1., 0.4, 0.1, 0., 0.1, 0.25, 0.45, 0.6, 0.75, 1., 1.25, 1.2];
+        let flowers = [0., 0.45, 0.5, 0., 0., 0., 0., 0., 0., 0., 0., 0.];
         let sprouts = [0.1, 0.5, 1., 1., 1., 0.9, 0.5, 0.2, 0., 0., 0., 0.];
         for (i, (x, away, scale)) in [
             (-10.5, 21., 1.0),
@@ -792,7 +857,7 @@ impl Scatter<'_> {
                 }
                 let round = j as f32 * TAU / 9. + 0.5 * chance(k, 1);
                 // One that comes straight at the lens is a pale board.
-                if vec2(round.sin(), round.cos()).dot(vec2(-x, away).normalize()) > 0.9 {
+                if vec2(round.sin(), round.cos()).dot(vec2(-x, away).normalize()) > 0.7 {
                     continue;
                 }
                 let turned = Quat::from_rotation_y(round)
@@ -838,7 +903,7 @@ impl Scatter<'_> {
             self.taken.push((at, 1.1 * scale, u64::MAX));
             if let Some(spire) = foxgloves[season] {
                 self.put(
-                    l.foxgloves.start + spire * ALIKE + i % ALIKE,
+                    l.foxgloves.start + spire * SPIRES_ALIKE + i % SPIRES_ALIKE,
                     at,
                     // Their bells hang toward the light, which is about where the eye is.
                     Quat::from_rotation_y((chance(k, 0) - 0.5) * 1.1),
@@ -887,7 +952,7 @@ impl Scatter<'_> {
         beds(
             &l.sorrels,
             70_000..70_900,
-            sorrel[season],
+            0.20 * sorrel[season],
             1.5,
             40.,
             0.1,
@@ -899,13 +964,14 @@ impl Scatter<'_> {
             grass[season],
             2.,
             44.,
+            // Snow lies over all but the stiffest, which are straw by then.
             grass_old[season],
             0.8,
         );
         beds(
             &l.sprouts,
             73_000..73_110,
-            sprouts[season],
+            0.35 * sprouts[season],
             3.,
             40.,
             if season > 5 { 0.8 } else { 0. },
@@ -920,6 +986,11 @@ impl Scatter<'_> {
             0.,
             0.62,
         );
+        for thing in &mut self.things[first..] {
+            // The same at each stop it stands through.
+            let slot = (thing.placed.w_axis.x.to_bits() ^ thing.seed[2].to_bits()) as u64;
+            thing.placed *= unlike(slot, 0.55);
+        }
     }
 
     /// Where a troop of a kind stands.
@@ -968,10 +1039,13 @@ impl Scatter<'_> {
             for (which, kind) in KINDS.iter().enumerate() {
                 // Each year has its own: a few kinds in numbers, not a few of every kind.
                 let own = year * 50 + which as u64;
-                if which > 0 && !kind.wintry && chance(own, 64) > 0.62 {
+                if self.deep() > DEEP && !kind.outlasts_snow() {
                     continue;
                 }
-                let count = (kind.common * (8. + 7. * chance(own, 60))) as u64;
+                if which > 0 && !kind.wintry && chance(own, 64) > 0.45 {
+                    continue;
+                }
+                let count = (kind.common * (5.5 + 5. * chance(own, 60))) as u64;
                 for troop in 0..count {
                     let slot = year.wrapping_mul(2000) + which as u64 * 60 + troop;
                     let c = |k: u64| chance(slot, k);
@@ -988,10 +1062,10 @@ impl Scatter<'_> {
                 }
             }
         }
-        let mut laid = Vec::new();
+        let (mut laid, mut against) = (Vec::new(), Vec::new());
         for (which, slot, grown, middle, normal, rises) in troops {
             let first = self.things.len();
-            self.troop(which, slot, grown, middle, normal);
+            self.troop(which, slot, grown, middle, normal, &mut against);
             // Not every one finds room.
             if let (Some(rises), true) = (rises, self.things.len() > first) {
                 laid.push((first..self.things.len(), slot, middle, rises));
@@ -1021,12 +1095,17 @@ impl Scatter<'_> {
                 thing.rises = Some((known, rises + 0.07 * chance(own, 62)));
             }
         }
+        self.things.extend(against);
+    }
+
+    /// How deep the snow is, of 1.
+    fn deep(&self) -> f32 {
+        snow(self.now.season as f32 / STOPS as f32) * (0.8 + 0.4 * chance(self.now.stop, 63))
     }
 
     /// Snow on the ground, and on what stands out of it.
     fn snow(&mut self) {
-        let phase = self.now.season as f32 / STOPS as f32;
-        let deep = snow(phase) * (0.8 + 0.4 * chance(self.now.stop, 63));
+        let deep = self.deep();
         if deep < 0.15 {
             return;
         }
@@ -1038,21 +1117,26 @@ impl Scatter<'_> {
             rises: None,
         };
         let up = mix(-0.40, 0.44, deep);
-        if deep > 0.5 {
+        if deep > DEEP {
             // An edge that only just comes through it would be a scratch on it.
             self.things.retain(|thing| {
-                let small = [&l.leaves, &l.litter, &l.crumbs, &l.moss, &l.twigs];
+                let lies = [&l.mats, &l.litter, &l.crumbs, &l.moss];
+                let small = [&l.leaves, &l.twigs];
+                let any = |of: &[&Range<usize>]| of.iter().any(|one| one.contains(&thing.shape));
                 let at = thing.placed.w_axis;
                 let (x, away) = (at.x, -at.z);
                 // The snow draws back from the creek and from trunks.
-                let bare = (x - course(away)).abs() < breadth(away) + 1.7
-                    || (TRUNKS.iter()).any(|(tx, ta, r, ..)| (x - tx).hypot(away - ta) < 2.4 * r);
-                if bare || !small.iter().any(|shapes| shapes.contains(&thing.shape)) {
+                let bare = (x - course(away)).abs() < breadth(away) + 0.5
+                    || (TRUNKS.iter()).any(|(tx, ta, r, ..)| (x - tx).hypot(away - ta) < 1.5 * r);
+                if bare || !any(&lies) && !any(&small) {
                     return true;
+                }
+                if any(&lies) {
+                    return false;
                 }
                 let corners = l.shapes[thing.shape].bounds.corners();
                 let tops = corners.map(|corner| thing.placed.transform_point3(corner).y);
-                tops.into_iter().fold(f32::MIN, f32::max) > l.lies(x, away) + up + 0.12
+                tops.into_iter().fold(f32::MIN, f32::max) > ground::snowed(x, away) + up + 0.12
             });
             self.things.push(flat(l.log_snow, 0.));
             for i in 0..self.things.len() {
@@ -1075,13 +1159,13 @@ impl Scatter<'_> {
                 }
             }
             // A few leaves that held on until now.
-            for k in 0..110 {
+            for k in 0..50 {
                 let k = self.now.stop.wrapping_mul(1000) + k;
                 let (x, away) = Self::spot(k, 6., 34.);
                 if (x - course(away)).abs() < breadth(away) + 1.7 || on_log(x, away).is_some() {
                     continue;
                 }
-                let at = vec3(x, l.lies(x, away) + up + 0.03, -away);
+                let at = vec3(x, ground::snowed(x, away) + up + 0.03, -away);
                 let turned = Quat::from_rotation_y(chance(k, 2) * TAU)
                     * Quat::from_rotation_x((chance(k, 3) - 0.5) * 0.6);
                 let shape = l.leaves.start
@@ -1106,7 +1190,66 @@ impl Scatter<'_> {
         free
     }
 
-    fn troop(&mut self, which: usize, slot: u64, grown: f32, middle: Vec3, normal: Vec3) {
+    /// Puts up a mushroom with a figure of its own.
+    fn stand_up(
+        &mut self,
+        shape: usize,
+        at: Vec3,
+        turned: Quat,
+        scale: f32,
+        slot: u64,
+        seed: [f32; 3],
+    ) {
+        self.things.push(Thing {
+            shape,
+            placed: Mat4::from_scale_rotation_translation(Vec3::splat(scale), turned, at)
+                * unlike(slot, 0.70),
+            seed,
+            rises: None,
+        });
+    }
+
+    /// Litter about its foot, for none comes up through a clean hole.
+    fn hem(&self, at: Vec3, wide: f32, slot: u64, against: &mut Vec<Thing>) {
+        let leaves = self.library.leaves.start;
+        let old = [
+            0.5, 0.6, 0.7, 0.8, 0.9, 0.3, 0.05, 0.1, 0.25, 0.3, 0.4, 0.45,
+        ][self.now.season as usize];
+        for i in 0..3 {
+            let c = |k: u64| chance(slot * 8 + i, k + 600);
+            if c(0) < 0.35 {
+                continue;
+            }
+            let turn = c(1) * TAU;
+            let out = vec3(turn.cos(), 0., turn.sin());
+            let foot = at + out * (0.10 + 0.35 * wide + 0.12 * c(2));
+            let y = height(foot.x, -foot.z) + 0.10 + 0.06 * c(3);
+            // Its near side is propped up on the stalk.
+            let turned =
+                Quat::from_rotation_arc(Vec3::Y, (Vec3::Y + out * 0.55 * c(4)).normalize())
+                    * Quat::from_rotation_y(c(5) * TAU);
+            let shape = leaves + (c(6) * 2.) as usize * CURLS + (c(7) * CURLS as f32) as usize;
+            against.push(Thing {
+                shape,
+                placed: Mat4::from_rotation_translation(turned, vec3(foot.x, y, foot.z))
+                    * unlike(slot * 8 + i, 0.35)
+                    * Mat4::from_scale(Vec3::splat(0.5 + 0.3 * c(8))),
+                seed: [c(9), old, c(10)],
+                rises: None,
+            });
+        }
+    }
+
+    /// Puts up a troop, and what leaves lie against it into `against`.
+    fn troop(
+        &mut self,
+        which: usize,
+        slot: u64,
+        grown: f32,
+        middle: Vec3,
+        normal: Vec3,
+        against: &mut Vec<Thing>,
+    ) {
         let kind = &KINDS[which];
         let (least, most) = kind.together;
         let count = least + ((most - least + 1) as f32 * chance(slot, 51)) as u64;
@@ -1118,7 +1261,7 @@ impl Scatter<'_> {
             let age = ((grown * 2.2 + 1.1 * c(53)) as usize).min(AGES - 1);
             let shape =
                 self.library.fungi + (which * AGES + age) * ALIKE + (c(54) * ALIKE as f32) as usize;
-            let scale = 0.72 + 0.5 * c(55);
+            let scale = 0.50 + 0.72 * c(55);
             let seed = [which as f32, 0., c(56)];
             if shelf || kind.home == Home::Wood && normal.y < 0.97 {
                 // Along the wood and round it.
@@ -1136,7 +1279,7 @@ impl Scatter<'_> {
                     // Out from the wood, then up.
                     upright((normal * 0.55 + Vec3::Y).normalize(), c(57) * TAU)
                 };
-                self.put(shape, at, turned, scale, seed);
+                self.stand_up(shape, at, turned, scale, slot * 64 + i, seed);
             } else {
                 let (x, away) = (middle.x + far * turn.cos(), -middle.z + far * turn.sin());
                 // One right before the lens would be no more than a large ball.
@@ -1148,12 +1291,14 @@ impl Scatter<'_> {
                 if !self.room(at, kind.wide * scale * 0.9, kind.apart, slot) {
                     continue;
                 }
-                let sunk = if kind.body == Body::Ball { 0.08 } else { 0.04 };
+                let sunk = if kind.body == Body::Ball { 0.10 } else { 0.07 };
                 let at = at - Vec3::Y * sunk;
                 // None stands quite straight.
                 let lean = vec3(c(59) - 0.5, 0., c(63) - 0.5) * 0.45;
                 let stands = (up(x, away) * 0.3 + Vec3::Y + lean).normalize();
-                self.put(shape, at, upright(stands, c(57) * TAU), scale, seed);
+                let turned = upright(stands, c(57) * TAU);
+                self.stand_up(shape, at, turned, scale, slot * 64 + i, seed);
+                self.hem(at, kind.wide * scale, slot * 64 + i, against);
             }
         }
     }
@@ -1473,9 +1618,18 @@ pub mod tests {
     #[test]
     fn a_leaf_lies_where_it_fell() {
         let library = library();
-        let lie = |stop: u64| -> HashMap<_, f32> {
+        let lie = |stop: u64, all: bool| -> HashMap<_, f32> {
             let things = at_once(standing(library, stop));
-            let leaves = things.iter().filter(|t| library.leaves.contains(&t.shape));
+            let lies = [&library.leaves, &library.mats];
+            let foot = |t: &Thing| t.placed.w_axis.truncate();
+            let fungi: Vec<_> = (things.iter())
+                .filter(|t| t.shape >= library.fungi)
+                .map(foot)
+                .collect();
+            // What leans against a mushroom goes with it.
+            let leans = |t: &Thing| fungi.iter().any(|at| at.distance(foot(t)) < 0.7);
+            let leaves = (things.iter())
+                .filter(|t| lies.iter().any(|of| of.contains(&t.shape)) && (all || !leans(t)));
             leaves
                 .map(|t| {
                     (
@@ -1485,8 +1639,8 @@ pub mod tests {
                 })
                 .collect()
         };
-        let (then, later) = (lie(12_000_007), lie(12_000_008));
-        assert!(then.len() > 2000, "{}", then.len());
+        let (then, later) = (lie(12_000_007, false), lie(12_000_008, true));
+        assert!(then.len() > 1000, "{}", then.len());
         for (at, old) in then {
             // Only what has rotted for most of a year goes.
             assert!(

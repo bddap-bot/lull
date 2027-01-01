@@ -62,9 +62,14 @@ void main() {
  vec2 v=vec2(flow.x,-flow.y);
  float far=dot(At-Eye,Ahead);
  // Ice grows from the banks and wherever the water idles.
- float ice=smoothstep(0.0,0.07,Ice*1.55-0.42*speed*smoothstep(0.0,0.12,deep)-0.75*grain(At.xz*1.3).x-0.25*grain(At.xz*5.0).z-0.05);
+ float ice=smoothstep(0.0,0.07,Ice*1.55-0.42*speed*smoothstep(0.0,0.12,deep)-0.75*grain(At.xz*1.3).x-0.25*grain(At.xz*5.0).z-0.05)*smoothstep(0.02,0.09,deep);
  vec2 small=fine(vec2(At.x,-At.z-3.0*steep),v)*(0.010+0.034*smoothstep(0.4,3.5,speed)+0.10*smoothstep(0.05,0.4,steep))*mix(1.0,0.25,smoothstep(8.0,18.0,far));
  grad+=small;
+ // It boils where the fall goes in.
+ float boils=plunge(-At.z)*smoothstep(0.0,0.08,deep);
+ grad+=boils*0.16*(vec2(grain(At.xz*6.0+Time*vec2(0.75,1.25)).x,grain(At.xz*6.0+Time*vec2(-1.0,1.5)+7.0).z)-0.5);
+ // Where it ends there is no water to slope.
+ grad*=smoothstep(0.0,0.07,deep);
  grad*=1.0-ice; grad+=ice*(grain(At.xz*4.0).xz-grain(At.xz*4.0+0.3).xz)*0.10;
  // No wave this small stands steeper.
  grad/=sqrt(1.0+dot(grad,grad)*35.0);
@@ -114,8 +119,18 @@ void main() {
   vec2 q=vec2(At.x+sideways,At.y);
   float wide=grain(vec2(q.x*4.3,Time*0.25+q.y*0.3)).x,thin=grain(vec2(q.x*17.0+9.0,Time*0.5+q.y*0.7)).z;
   float drops=grain(vec2(q.x*26.0,Time*14.0+q.y*3.5)).x;
-  float threads=smoothstep(0.40,0.85,wide)*0.55+smoothstep(0.45,0.95,thin)*(0.25+0.55*wide)+0.30*(drops-0.5)*wide;
-  color=mix(color,white,falls*clamp(threads,0.0,1.0)*smoothstep(0.0,0.75,down)*(0.26+0.44*down));
+  float torn=grain(vec2(q.x*9.0+3.0,Time*5.5+q.y*2.3)).z;
+  float threads=smoothstep(0.52,0.88,wide)*0.45+smoothstep(0.55,0.95,thin)*(0.20+0.60*wide)+0.55*(drops-0.5)*wide;
+  threads*=mix(1.0,smoothstep(0.30,0.62,torn),0.75*smoothstep(0.25,0.9,down));
+  color=mix(color,white,falls*clamp(threads,0.0,1.0)*smoothstep(0.05,0.8,down)*(0.16+0.52*down));
+ }
+ // Froth, in tatters that are carried off as they thin.
+ if(boils>0.0) {
+  for(int k=0;k<2;k++) {
+   float age=fract(Time*1.25+0.5*float(k)),born=floor(Time*1.25+0.5*float(k)); vec2 p=At.xz-vec2(0.0,0.45)*age+born*vec2(3.1,1.7)+float(k)*9.0;
+   float rough=0.55*grain(p*3.3).x+0.45*grain(p*9.0).z;
+   color=mix(color,white,smoothstep(0.40,0.85,rough)*boils*(1.0-abs(2.0*age-1.0))*0.28);
+  }
  }
  // Foam, whose bubbles are too small to be told apart.
  color=mix(color,white,0.38*max(0.0,texture2D(State,on).z*(1.0-falls)-0.27));

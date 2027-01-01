@@ -195,9 +195,21 @@ impl Stream {
             })
             .collect();
         let fallen = fallen.join("+");
+        let plunges: Vec<_> = FALLS
+            .iter()
+            .map(|(at, ..)| {
+                format!(
+                    "smoothstep({:?},{:?},away)*step(away,{:?})",
+                    at - 1.,
+                    at - 0.05,
+                    at + 0.12
+                )
+            })
+            .collect();
+        let plunges = plunges.join("+");
         let skin = format!(
-            "#version 100\nprecision highp float;\nconst vec2 CELLS=vec2({:?},{:?});\nconst float LONG={:?};\nconst float GRAVITY={GRAVITY:?};\n{common}// From 0 at the foot of a fall to 1 at its lip, by how far away it is.\nfloat fallen(float away) {{ return {}; }}\n{}",
-            CELLS.0 as f32, CELLS.1 as f32, REACH.1 - REACH.0, fallen, include_str!("stream.frag")
+            "#version 100\nprecision highp float;\nconst vec2 CELLS=vec2({:?},{:?});\nconst float LONG={:?};\nconst float GRAVITY={GRAVITY:?};\n{common}// From 0 at the foot of a fall to 1 at its lip, by how far away it is.\nfloat fallen(float away) {{ return {}; }}\n// How near before the foot of one.\nfloat plunge(float away) {{ return {}; }}\n{}",
+            CELLS.0 as f32, CELLS.1 as f32, REACH.1 - REACH.0, fallen, plunges, include_str!("stream.frag")
         );
         let mut told = super::VIEW.to_vec();
         told.extend(LIGHT);

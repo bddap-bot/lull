@@ -22,11 +22,22 @@ const MOMENTS: usize = 16;
 const STILL: usize = 8;
 /// And for one on the creek, whose thin rims are seen from the side.
 const AFLOAT: usize = 32;
+/// The most of them, for one that is far from where the lens is sharp.
+const SOFTEST: usize = 96;
 const FLOATING: usize = 420;
 
 /// Where in a pixel, or in the lens, it is drawn at such a moment: spread evenly, to either side.
 fn within(moment: usize) -> [f32; 2] {
     [0.754_877_7, 0.569_840_3].map(|step| (0.5 + moment as f32 * step).fract() - 0.5)
+}
+
+/// How many moments what is there needs, if it is in so many at least: the more the lens blurs it
+/// (`blur` in `depth.glsl`), the more, or they would be seen one by one.
+fn moments(least: usize, at: Vec3, eye: &[f32; VIEW_FLOATS], tall: u32) -> usize {
+    let [_, half, lens, sharp] = [0, 1, 2, 3].map(|i| eye[i]);
+    let far = (at - EYE).dot(Vec3::from_slice(&eye[15..])).max(1.);
+    let soft = lens * (far - sharp).abs() / sharp / far / half * 0.5 * tall as f32;
+    least.max((soft * soft * 0.35) as usize).min(SOFTEST)
 }
 
 struct Leaf {
@@ -382,11 +393,12 @@ impl Air {
                 Some(turned) if leaf.old => 1. - smoothstep(0., TURNING, turned - leaf.turns),
                 _ => 1.,
             };
-            let moments = match leaf.adrift {
+            let least = match leaf.adrift {
                 Some(_) if landed => AFLOAT,
                 None if landed => STILL,
                 _ => MOMENTS,
             };
+            let moments = moments(least, at, &eye, size.1);
             let lies = smoothstep(-0.4, 0.4, (now - leaf.event.at) as f32);
             let (sky, grounded) = match leaf.adrift {
                 Some(_) => (1. - lies * 0.5, lies),
@@ -423,15 +435,17 @@ impl Air {
         let half = turned.is_none_or(|turned| turned >= 0.5);
         let (common, [lit, _]) = under(half);
         if let Some(one) = Butterfly::at(now) {
-            for moment in 0..MOMENTS {
-                let parts = one.parts(now - shutter * moment as f64 / MOMENTS as f64);
+            let at = one.parts(now)[0].w_axis.truncate();
+            let moments = moments(MOMENTS, at, &eye, size.1);
+            for moment in 0..moments {
+                let parts = one.parts(now - shutter * moment as f64 / moments as f64);
                 let jitter = within(moment);
                 for (i, placed) in parts.iter().enumerate() {
                     let told: [f32; LEAF] = uniforms(&[
                         &common,
                         &placed.to_cols_array(),
                         &[one.kind as f32, 0.3, jitter[0], jitter[1]],
-                        &[1. / MOMENTS as f32, 1., dim, 0.],
+                        &[1. / moments as f32, 1., dim, 0.],
                     ]);
                     self.wing.draw(
                         &self.butterfly[i / 2],
@@ -463,7 +477,7 @@ fn kinds(light: &Light, phase: f32, day: f32) -> Vec<([f32; 4], f32)> {
     let mut kinds = Vec::new();
     let near = |at: f32| (phase - at).abs() < 0.03;
     if near(0.75) {
-        kinds.push(([0.055, 7.5, 0.6, 1.], 0.));
+        kinds.push(([0.034, 7.5, 0.6, 0.3], 0.));
     } else if near(8. / 12.) || near(10. / 12.) {
         kinds.push(([0.030, 2.2, 0.8, 0.25], 0.));
     }

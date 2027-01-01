@@ -20,5 +20,5 @@ void main() {
  // The lens blurs what is before or behind where it is sharp.
  vec2 aside=Seed.zw*2.0*Lens.z*(far-Lens.w)/Lens.w;
  gl_Position=vec4((dot(q,Right)+aside.x)/Lens.x,(dot(q,Up)+aside.y)/Lens.y,0.0,far);
- gl_Position.xy+=Seed.zw*3.4/Size*gl_Position.w;
+ gl_Position.xy+=Seed.zw*3.4*max(1.0,Size.y/1100.0)/Size*gl_Position.w;
 }

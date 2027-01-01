@@ -1,7 +1,7 @@
 //! Shapes made of triangles, and how to grow them.
 use lull::noise::noise;
 use macroquad::prelude::{vec3, Mat4, Vec3};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::TAU;
 
 /// What a face is made of; `stuff.glsl` paints each by its number.
@@ -41,6 +41,12 @@ pub struct Point {
     pub normal: Vec3,
     /// Where on its surface, in 0..1 each.
     pub on: [f32; 2],
+}
+impl Point {
+    /// The same for all that are in one place.
+    fn place(&self) -> [i32; 3] {
+        self.at.to_array().map(|x| (x * 4096.).round() as i32)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -105,16 +111,15 @@ impl Shape {
                 self.points[*i as usize].normal += normal;
             }
         }
-        // A sheet that closes on itself has its first and last column in the same place.
-        let ends = |point: &Point| point.on[0] == 0. || point.on[0] == 1.;
-        let place = |point: &Point| point.at.to_array().map(|x| (x * 4096.).round() as i32);
+        // A sheet that closes on itself has its first and last column, or all of a row, in the same place.
+        let ends = |point: &Point| point.on.iter().any(|on| *on == 0. || *on == 1.);
         let mut seams: HashMap<[i32; 3], Vec3> = HashMap::new();
         for point in self.points.iter().filter(|point| ends(point)) {
-            *seams.entry(place(point)).or_default() += point.normal;
+            *seams.entry(point.place()).or_default() += point.normal;
         }
         for point in &mut self.points {
             if ends(point) {
-                point.normal = seams[&place(point)];
+                point.normal = seams[&point.place()];
             }
             point.normal = point.normal.normalize_or_zero();
         }
@@ -212,7 +217,7 @@ impl Shape {
 
     /// What of this is where `keep` is over 0, cut clean along where it is 0. Its new normals are as
     /// long as the way between two makes them.
-    fn cut(&self, keep: impl Fn(&Point) -> f32) -> Self {
+    pub fn cut(&self, keep: impl Fn(&Point) -> f32) -> Self {
         let kept: Vec<f32> = self.points.iter().map(keep).collect();
         let mut points = self.points.clone();
         let mut faces = Vec::new();
@@ -241,50 +246,87 @@ impl Shape {
             }
             faces.extend((2..rest.len()).map(|i| ([rest[0], rest[i - 1], rest[i]], *stuff)));
         }
-        Self { points, faces }
+        // No point is left that no face has.
+        let mut left = Vec::new();
+        let mut number = vec![None; points.len()];
+        for i in faces.iter_mut().flat_map(|(face, _)| face) {
+            let was = *i as usize;
+            *i = *number[was].get_or_insert_with(|| {
+                left.push(points[was]);
+                left.len() as u32 - 1
+            });
+        }
+        Self {
+            points: left,
+            faces,
+        }
+    }
+
+    /// Evens out dents and bumps, and its rim only along itself.
+    fn relax(&mut self, times: usize) {
+        // A sheet that closes on itself has points in one place, which stay together.
+        let mut first = HashMap::new();
+        let one: Vec<u32> = (self.points.iter().zip(0..))
+            .map(|(point, i)| *first.entry(point.place()).or_insert(i))
+            .collect();
+        let mut edges: BTreeMap<(u32, u32), i32> = BTreeMap::new();
+        for (face, _) in &self.faces {
+            let face = face.map(|i| one[i as usize]);
+            if face[0] == face[1] || face[1] == face[2] || face[2] == face[0] {
+                continue;
+            }
+            for i in 0..3 {
+                let (a, b) = (face[i], face[(i + 1) % 3]);
+                *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+            }
+        }
+        let mut rim = vec![false; self.points.len()];
+        for ((a, b), _) in edges.iter().filter(|(_, sides)| **sides == 1) {
+            rim[*a as usize] = true;
+            rim[*b as usize] = true;
+        }
+        edges.retain(|(a, b), sides| *sides == 1 || !rim[*a as usize] || !rim[*b as usize]);
+        for _ in 0..times {
+            let mut round = vec![(Vec3::ZERO, 0.); self.points.len()];
+            for (a, b) in edges.keys() {
+                for (i, j) in [(*a as usize, *b as usize), (*b as usize, *a as usize)] {
+                    if !rim[i] || rim[j] {
+                        round[i] = (round[i].0 + self.points[j].at, round[i].1 + 1.);
+                    }
+                }
+            }
+            for (point, (sum, many)) in self.points.iter_mut().zip(round) {
+                if many > 0. {
+                    point.at = point.at.lerp(sum / many, 0.6);
+                }
+            }
+        }
+        for (i, one) in one.into_iter().enumerate() {
+            self.points[i].at = self.points[one as usize].at;
+        }
     }
 
     /// The snow that lies on this: the faces no steeper than that, raised by about so much.
     pub fn snowed(&self, thick: f32, level: f32) -> Self {
-        let mut snow = self.cut(|point| point.normal.y - level);
+        // Where it can lie is told by the large shape, or its rim would follow every dent.
+        let mut under = self.clone();
+        under.relax(10);
+        under.round();
+        let mut snow = under.cut(|point| point.normal.y - level);
         for (_, stuff) in &mut snow.faces {
             *stuff = Stuff::Snow.told();
         }
         let wave = 0.9 / thick.sqrt();
         for point in &mut snow.points {
-            let flat = ((point.normal.y - level - 0.01) / 0.5).clamp(0., 1.);
+            // Its lip is round and soon clears the dents beneath, or those would fray it.
+            let flat = ((point.normal.y - level - 0.01) / 0.24).clamp(0., 1.);
             let (x, z) = (point.at.x * wave, point.at.z * wave);
             let much = 0.75 + 0.5 * noise(x + 7., z);
-            point.at.y += thick * much * flat * (2. - flat) - 0.012;
+            point.at.y += thick * much * flat * (2. - flat) - 0.15 * thick * (1. - flat);
         }
+        // It bridges what is small under it, and only its rim keeps to that.
+        snow.relax(12);
         snow.round();
         snow
-    }
-
-    /// The same with the hole in the middle of its top filled.
-    pub fn stopped(mut self) -> Self {
-        let top = self.points.iter().map(|p| p.at.y).fold(f32::MIN, f32::max);
-        let wide = self
-            .points
-            .iter()
-            .map(|p| p.at.x.hypot(p.at.z))
-            .fold(0., f32::max);
-        let out = |p: Vec3| p.x.hypot(p.z) / wide.max(1e-3);
-        let above = |p: Vec3| p.y > top - 0.5 * wide;
-        // The dome goes on over it as it curves around it.
-        let around: Vec<f32> = (self.points.iter())
-            .filter(|p| above(p.at) && (0.38..0.50).contains(&out(p.at)))
-            .map(|p| p.at.y)
-            .collect();
-        let shoulder = around.iter().sum::<f32>() / around.len().max(1) as f32;
-        for point in &mut self.points {
-            let out = out(point.at);
-            if out < 0.44 && above(point.at) {
-                let dome = shoulder + wide * 0.40 * (0.44 * 0.44 - out * out);
-                point.at.y = point.at.y.max(dome);
-            }
-        }
-        self.round();
-        self
     }
 }

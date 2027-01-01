@@ -48,20 +48,24 @@ vec3 sunned(Met m,vec3 d) {
 void main() {
  vec2 pixel=gl_FragCoord.xy; Pixel=pixel; Seed=0.0; Own=0.0;
  bool mirror=Layer>3.5&&Layer<4.5,plain=Layer>4.5;
- // All pixels step through the same spots, of the lens too, for an edge to be smooth after few turns.
+ // All pixels step through the same spots, for an edge to be smooth after few turns. Of the lens four
+ // that lie in a square have each their own: more would be noise where a thing is hardly blurred, and the
+ // same for all would show what is far out of focus as so many copies of itself.
  vec4 spot=fract(0.5+Turn*vec4(0.8566748839,0.7338918566,0.6287067210,0.5385972572)); vec2 u=spot.xy; Seed=2.0;
  // A tent wide enough that no edge is a staircase.
  u=vec2(u.x<0.5?sqrt(2.0*u.x)-1.0:1.0-sqrt(2.0-2.0*u.x),u.y<0.5?sqrt(2.0*u.y)-1.0:1.0-sqrt(2.0-2.0*u.y));
- vec2 on=((pixel+u*0.85)/Size*2.0-1.0)*Lens.xy;
+ vec2 on=((pixel+u*0.70)/Size*2.0-1.0)*Lens.xy;
  vec3 o,d;
  if(mirror) { // As the eye would see it from under the water, all around.
-  vec2 e=(pixel+u*0.85)/Size*2.0-1.0;
+  vec2 e=(pixel+u*0.70)/Size*2.0-1.0;
   vec3 n=vec3(e.x,1.0-abs(e.x)-abs(e.y),e.y);
   if(n.y<0.0) { gl_FragColor=vec4(0); return; }
   d=normalize(n); o=Eye;
  } else {
   d=Ahead+Right*on.x+Up*on.y;
-  float r=sqrt(spot.z)*Lens.z,turn=spot.w*6.2831853;
+  float fourth=mod(floor(pixel.x),2.0)+2.0*mod(floor(pixel.y),2.0);
+  vec2 through_=fract(spot.zw+fourth*vec2(0.25,0.3819660));
+  float r=sqrt(through_.x)*Lens.z,turn=through_.y*6.2831853;
   vec3 aside=Right*cos(turn)*r+Up*sin(turn)*r;
   o=Eye+aside; d=normalize(d*Lens.w-aside);
  }

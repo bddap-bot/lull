@@ -50,8 +50,14 @@ pub struct Kind {
     pub gilled: bool,
     pub ragged: bool,
     pub ringed: bool,
-    /// Whether it stands through the snow.
+    /// Whether it comes every year and carries snow.
     pub wintry: bool,
+}
+impl Kind {
+    /// Whether any is seen once snow lies deep: what is soft and stands on the ground is not.
+    pub fn outlasts_snow(&self) -> bool {
+        self.wintry || self.home == Home::Wood || self.body == Body::Cup
+    }
 }
 
 const fn kind(body: Body, home: Home, skin: [f32; 4], gills: [f32; 3], stalk: [f32; 3]) -> Kind {
@@ -158,9 +164,9 @@ pub const KINDS: [Kind; 20] = [
         wide: 0.36,
         long: 2.4,
         thick: 0.17,
-        together: (16, 34),
+        together: (9, 24),
         apart: 0.62,
-        common: 1.6,
+        common: 0.8,
         ringed: true,
         ..kind(
             Body::Cap,
@@ -242,14 +248,13 @@ pub const KINDS: [Kind; 20] = [
     },
     Kind {
         comes: (5, 7),
-        stays: 5,
-        wide: 0.36,
+        stays: 3,
+        wide: 0.24,
         long: 0.9,
         thick: 0.6,
-        together: (4, 10),
+        together: (3, 7),
         apart: 1.05,
         common: 1.2,
-        wintry: true,
         ..kind(
             Body::Ball,
             Home::Floor,
@@ -388,7 +393,7 @@ pub const KINDS: [Kind; 20] = [
         thick: 0.27,
         together: (4, 9),
         apart: 1.1,
-        common: 1.2,
+        common: 0.6,
         ..kind(
             Body::Cap,
             Home::Floor,
@@ -506,7 +511,7 @@ fn capped(kind: &Kind, old: f32, seed: u64) -> Shape {
         )
     });
     let own = chance(seed, 79) * 90.;
-    let uneven = if slim { 0.02 } else { 0.04 + 0.05 * old };
+    let uneven = if slim { 0.03 } else { 0.09 + 0.08 * old };
     let out = move |t: f32, turn: f32| {
         // Over the top of the cap, t from its middle to its margin.
         let a = t * PI * 0.5;
@@ -520,7 +525,8 @@ fn capped(kind: &Kind, old: f32, seed: u64) -> Shape {
             .fold(0., f32::max);
         let (sin, cos) = turn.sin_cos();
         let lump = noise(t * cos * 2.3 + own, t * sin * 2.3 + own * 0.7) - 0.5;
-        let wave = wave + uneven * lump * smoothstep(0., 0.3, t);
+        let dent = noise(t * cos * 6.1 + own, t * sin * 6.1 + own * 0.3) - 0.5;
+        let wave = wave + uneven * (lump + 0.45 * dent) * smoothstep(0., 0.3, t);
         let round = 1. + 0.05 * (turn * 2. + 1.).sin() + uneven * 0.6 * lump;
         // A bite ends in a wall, which the gills stop at too.
         let r = a.sin().powf(0.92).min(1. - bitten) * round;

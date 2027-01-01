@@ -22,8 +22,8 @@ pub const TREES: [Tree; 5] = [
 ];
 
 impl Tree {
-    /// How long a leaf is, and half its breadth along it, both of its length.
-    fn outline(self, v: f32) -> f32 {
+    /// Half a leaf's breadth along it, of its length; `own` tells one side of one leaf from any other.
+    fn outline(self, v: f32, own: f32) -> f32 {
         let belly = |peak: f32, wide: f32| {
             let t = if v < peak {
                 v / peak
@@ -37,7 +37,9 @@ impl Tree {
         match self {
             Tree::Beech => belly(0.45, 0.30) * (1. + 0.03 * (v * 60.).sin()),
             Tree::Oak => {
-                belly(0.62, 0.30) * (0.72 + 0.34 * (v * 26. + 0.6).sin()).clamp(0.38, 1.06)
+                let lobes =
+                    (v * (21. + 7. * own) + own * 5. + 1.1 * (v * 5. + own * 17.).sin()).sin();
+                belly(0.56 + 0.12 * own, 0.30) * (0.72 + 0.34 * lobes).clamp(0.34, 1.06)
             }
             Tree::Hazel => belly(0.55, 0.41) * (1. + 0.05 * (v * 90.).sin()),
             Tree::Birch => belly(0.30, 0.36) * (1. + 0.07 * (v * 80.).sin()),
@@ -53,6 +55,34 @@ impl Tree {
             Tree::Maple => 1.05,
         }
     }
+}
+
+/// What has been at a leaf: its margin, told by 0 and 1 across or by 1 along, gnawed and torn away here and there.
+fn torn(shape: &Shape, seed: u64, much: f32, across: bool) -> Shape {
+    let c = |k: u64| chance(seed * 131 + 9, k);
+    let holes: Vec<_> = (0..5_u64)
+        .filter(|i| c(i * 5) < much)
+        .map(|i| {
+            let side = if c(i * 5 + 1) < 0.5 { 0.02 } else { 0.98 };
+            let (u, v) = if across {
+                (
+                    side + 0.34 * (c(i * 5 + 2) - 0.5),
+                    0.15 + 0.95 * c(i * 5 + 3),
+                )
+            } else {
+                (0.15 + 0.7 * c(i * 5 + 2), 0.98)
+            };
+            (u, v, 0.07 + 0.17 * c(i * 5 + 4))
+        })
+        .collect();
+    let own = c(40) * 50.;
+    shape.cut(|point| {
+        let [u, v] = point.on;
+        let frayed = 0.10 * (noise(u * 9. + own, v * 13.) - 0.5);
+        holes.iter().fold(1., |least, (hu, hv, r)| {
+            least.min(((u - hu) * 0.7).hypot(v - hv) - r + frayed)
+        })
+    })
 }
 
 /// How far a maple leaf reaches at an angle from its tip.
@@ -76,34 +106,55 @@ pub fn leaf(tree: Tree, seed: u64, curl: f32) -> Shape {
         curl * 0.5,
         curl * (0.35 + c(3)),
     );
-    let long = tree.long() * (0.9 + 0.3 * c(4));
+    let (long, slim, bow) = (
+        tree.long() * (0.9 + 0.6 * c(4)),
+        1. + 0.5 * c(5),
+        0.16 * c(6),
+    );
+    // A dry margin shrinks, and draws up.
+    let (cup, crinkle) = (curl * (0.7 + 1.6 * c(7)), c(8) * 40.);
     let bend = move |x: f32, z: f32| {
         // Rolled about its midrib, arched along it.
-        let (side, out) = (x.signum(), x.abs());
+        let (side, out) = (x.signum(), x.abs() * slim);
         let turn = out * (roll * 2.6) + fold * smoothstep(0., 0.05, out) * 0.5;
-        let y = out * (turn * 0.5).sin();
+        let y = out * (turn * 0.5).sin() + cup * 3. * out.powi(3);
         let w = out * (turn * 0.5).cos();
-        let ripple =
-            wave * 0.10 * ((z * 9. + side * 1.3).sin() + (z * 17. + side).sin() * 0.5) * out * 3.;
+        let ripple = wave
+            * 0.10
+            * ((z * 9. + side * 1.3 + crinkle).sin() + (z * 17. + side + crinkle).sin() * 0.5)
+            * out
+            * 3.
+            + curl * 0.30 * (noise(z * 7. + crinkle, side * w * 9. + 20.) - 0.5) * (0.15 + out);
         let along = z - 0.5;
         let a = arch * along;
-        let p = vec3(side * w, y + ripple, along * a.cos()) + vec3(0., along * a.sin(), 0.);
+        let p = vec3(
+            side * w + bow * (4. * along * along - 0.5),
+            y + ripple,
+            along * a.cos(),
+        ) + vec3(0., along * a.sin(), 0.);
         Quat::from_rotation_z(twist * along) * p * long
     };
+    let sides = [chance(seed, 9), chance(seed, 10)];
     let mut shape = if tree == Tree::Maple {
-        Shape::sheet(Stuff::Leaf, 72, 5, |u, v| {
+        Shape::sheet(Stuff::Leaf, 60, 4, |u, v| {
             let turn = (0.5 - u) * TAU;
-            let r = maple(turn) * 0.62 * v;
+            let r = maple(turn) * (0.62 + 0.16 * (noise(turn * 1.9 + crinkle, 3.) - 0.5)) * v;
             bend(-turn.sin() * r, 0.36 + turn.cos() * r)
         })
     } else {
-        Shape::sheet(
-            Stuff::Leaf,
-            10,
-            if tree == Tree::Oak { 34 } else { 18 },
-            |u, v| bend((0.5 - u) * 2. * tree.outline(v.clamp(0.004, 0.996)), v),
-        )
+        let along = if tree == Tree::Oak { 28 } else { 16 };
+        Shape::sheet(Stuff::Leaf, 8, along, |u, v| {
+            let own = sides[usize::from(u < 0.5)];
+            bend((0.5 - u) * 2. * tree.outline(v.clamp(0.004, 0.996), own), v)
+        })
     };
+    // A maple leaf is a sheet told by the turn about its middle.
+    shape = torn(
+        &shape,
+        seed,
+        0.25 + 0.3 * chance(seed, 11),
+        tree != Tree::Maple,
+    );
     if tree == Tree::Maple {
         for point in &mut shape.points {
             // Painted as if it were long, a vein to each lobe.
@@ -118,7 +169,7 @@ pub fn leaf(tree: Tree, seed: u64, curl: f32) -> Shape {
         &Shape::tube(
             Stuff::Leaf,
             4,
-            5,
+            4,
             |v| {
                 (
                     bend(0.02 * (v * 3.).sin(), 0.02 - 0.24 * v)
@@ -131,6 +182,180 @@ pub fn leaf(tree: Tree, seed: u64, curl: f32) -> Shape {
         Mat4::IDENTITY,
     );
     shape
+}
+
+/// How high what lies there already is, over a square of ground.
+struct Heap {
+    wide: f32,
+    high: Vec<f32>,
+}
+impl Heap {
+    const SIDE: usize = 96;
+    fn cell(&self, x: f32) -> f32 {
+        ((x / self.wide + 0.5) * Self::SIDE as f32).clamp(0., Self::SIDE as f32 - 1.)
+    }
+    fn at(&self, p: Vec3) -> f32 {
+        self.high[self.cell(p.z) as usize * Self::SIDE + self.cell(p.x) as usize]
+    }
+    /// What lies in it from now on.
+    fn lay(&mut self, shape: &Shape) {
+        for (face, _) in &shape.faces {
+            let [a, b, c] = face.map(|i| shape.points[i as usize].at);
+            let steps = (a.distance(b).max(a.distance(c)) / self.wide * Self::SIDE as f32 * 1.5)
+                .ceil()
+                .clamp(1., 24.) as usize;
+            for i in 0..=steps {
+                for j in 0..=steps - i {
+                    let (u, v) = (i as f32 / steps as f32, j as f32 / steps as f32);
+                    let p = a + (b - a) * u + (c - a) * v;
+                    let cell = self.cell(p.z) as usize * Self::SIDE + self.cell(p.x) as usize;
+                    self.high[cell] = self.high[cell].max(p.y);
+                }
+            }
+        }
+    }
+    /// A leaf come to rest on what is there: it leans as that does, then gives way until no part
+    /// of it stands off by much more than `stiff`, or goes through.
+    fn settle(&self, mut leaf: Shape, stiff: f32) -> Shape {
+        const THIN: f32 = 0.008;
+        let under: Vec<f32> = leaf.points.iter().map(|p| self.at(p.at) + THIN).collect();
+        let many = leaf.points.len() as f32;
+        let middle = leaf.points.iter().map(|p| p.at).sum::<Vec3>() / many;
+        let mean = under.iter().sum::<f32>() / many;
+        let (mut by, mut square) = ([0_f32; 2], [1e-4_f32; 2]);
+        for (point, under) in leaf.points.iter().zip(&under) {
+            for (i, off) in [point.at.x - middle.x, point.at.z - middle.z]
+                .into_iter()
+                .enumerate()
+            {
+                by[i] += off * (under - mean);
+                square[i] += off * off;
+            }
+        }
+        let lean = [by[0] / square[0], by[1] / square[1]].map(|x| x.clamp(-0.6, 0.6));
+        for p in &mut leaf.points {
+            p.at.y += lean[0] * (p.at.x - middle.x) + lean[1] * (p.at.z - middle.z);
+        }
+        // It rests on its lowest few points.
+        let mut gaps: Vec<f32> = (leaf.points.iter().zip(&under))
+            .map(|(p, under)| p.at.y - under)
+            .collect();
+        gaps.sort_by(f32::total_cmp);
+        let rest = gaps[gaps.len() / 12];
+        for (p, under) in leaf.points.iter_mut().zip(&under) {
+            let gap = (p.at.y - rest - under).max(0.);
+            p.at.y = under + stiff * (1. - (-gap / stiff).exp());
+        }
+        for _ in 0..4 {
+            let mut round = vec![(0., 0.); leaf.points.len()];
+            for (face, _) in &leaf.faces {
+                let sum: f32 = face.iter().map(|i| leaf.points[*i as usize].at.y).sum();
+                for i in face {
+                    let y = leaf.points[*i as usize].at.y;
+                    let round = &mut round[*i as usize];
+                    *round = (round.0 + sum - y, round.1 + 2.);
+                }
+            }
+            for ((p, under), (sum, many)) in leaf.points.iter_mut().zip(&under).zip(round) {
+                if many > 0. {
+                    p.at.y = (0.4 * p.at.y + 0.6 * sum / many).max(under - 0.6 * THIN);
+                }
+            }
+        }
+        leaf.round();
+        leaf
+    }
+}
+
+/// Litter as it lies after rain: leaves that have sunk one upon another until they fit, with crumbs and
+/// twigs among them, thinning out toward a ragged margin.
+pub fn mat(seed: u64, count: u64, wide: f32) -> Shape {
+    let mut heap = Heap {
+        wide: wide * 1.6,
+        high: vec![0.; Heap::SIDE * Heap::SIDE],
+    };
+    for (i, high) in heap.high.iter_mut().enumerate() {
+        let (x, z) = ((i % Heap::SIDE) as f32, (i / Heap::SIDE) as f32);
+        *high = 0.10 * noise(x * 0.11 + seed as f32 * 7., z * 0.11);
+    }
+    let mut shape = Shape::default();
+    // Most of what lies in one place came off one tree.
+    let most = [Tree::Beech, Tree::Oak][seed as usize % 2];
+    for i in 0..count {
+        let c = |k: u64| chance(seed * 1000 + i, k);
+        let tree = match c(0) {
+            x if x < 0.66 => most,
+            _ => TREES[(c(1) * 5.) as usize],
+        };
+        let late = i as f32 / count as f32;
+        let r = wide * 0.5 * c(2).powf(0.6);
+        let turn = c(3) * TAU;
+        let crisp = c(4) < 0.10 + 0.25 * late * late;
+        let turned = Quat::from_rotation_y(c(5) * TAU)
+            * Quat::from_rotation_x(if c(6) < 0.45 { PI } else { 0. })
+            * Quat::from_rotation_z(if crisp { 0.7 * (c(7) - 0.5) } else { 0. });
+        let at = vec3(r * turn.cos(), 0., r * turn.sin());
+        let curl = if crisp {
+            0.5 + 0.6 * c(8)
+        } else {
+            0.15 + 0.4 * c(8)
+        };
+        let mut lying = Shape::default();
+        lying.add(
+            &leaf(tree, seed * 5000 + i * 7, curl).numbered(c(9)),
+            Mat4::from_scale_rotation_translation(Vec3::splat(0.75 + 0.4 * c(10)), turned, at),
+        );
+        let lying = heap.settle(lying, if crisp { 0.20 } else { 0.03 + 0.07 * c(11) });
+        heap.lay(&lying);
+        shape.add(&lying, Mat4::IDENTITY);
+    }
+    for i in 0..26 {
+        let c = |k: u64| chance(seed * 1000 + 700 + i, k);
+        let (r, turn) = (wide * 0.5 * c(0).sqrt(), c(1) * TAU);
+        let at = vec3(r * turn.cos(), 0., r * turn.sin());
+        let bit = if i % 4 == 0 {
+            twig(seed * 91 + i, 0.25 + 0.7 * c(2), 0.007 + 0.010 * c(3), 8)
+        } else {
+            crumb(seed * 77 + i, 0.05 + 0.12 * c(2) * c(3))
+        };
+        let mut lying = Shape::default();
+        lying.add(
+            &bit.numbered(c(4)),
+            Mat4::from_rotation_translation(Quat::from_rotation_y(c(5) * TAU), at),
+        );
+        shape.add(&heap.settle(lying, 0.05), Mat4::IDENTITY);
+    }
+    // Needles, rootlets and dry blades over it all.
+    for i in 0..30 {
+        let c = |k: u64| chance(seed * 1000 + 800 + i, k);
+        let (r, turn) = (wide * 0.5 * c(0).sqrt(), c(1) * TAU);
+        let (long, thin) = (0.35 + 1.1 * c(2) * c(2), 0.004 + 0.005 * c(3));
+        let way = crooked(seed * 53 + i, long, 5, 0.5 * c(6));
+        let thread = Shape::tube(Stuff::Wood, 3, 12, |v| (way(v), thin), |_, _| 0.);
+        let mut lying = Shape::default();
+        lying.add(
+            &thread.numbered(c(4)),
+            Mat4::from_scale_rotation_translation(
+                vec3(1., 0.12, 1.),
+                Quat::from_rotation_y(c(5) * TAU),
+                vec3(r * turn.cos(), 0., r * turn.sin()),
+            ),
+        );
+        shape.add(&heap.settle(lying, 0.04), Mat4::IDENTITY);
+    }
+    shape
+}
+
+/// A bit of leaf with no side like another.
+fn crumb(seed: u64, size: f32) -> Shape {
+    Shape::sheet(Stuff::Leaf, 3, 3, |u, v| {
+        let r = 0.6 + 0.8 * chance((u * 3.) as u64 + (v * 3.) as u64 * 4 + seed * 16, 7);
+        vec3(
+            (0.5 - u) * size * r,
+            0.25 * size * (u * 5. + v * 3.).sin(),
+            (v - 0.5) * size * 1.3 * r,
+        )
+    })
 }
 
 fn strewn(seed: u64, i: u64) -> (Quat, [f32; 4]) {
@@ -175,14 +400,7 @@ pub fn crumbs(seed: u64, count: u64, wide: f32) -> Shape {
         let mut bit = if i % 5 == 0 {
             twig(seed * 91 + i, size * 4., 0.012 + 0.015 * n, 6)
         } else {
-            Shape::sheet(Stuff::Leaf, 3, 3, |u, v| {
-                let r = 0.6 + 0.8 * chance((u * 3.) as u64 + (v * 3.) as u64 * 4 + i * 16, 7);
-                vec3(
-                    (0.5 - u) * size * r,
-                    0.25 * size * (u * 5. + v * 3.).sin(),
-                    (v - 0.5) * size * 1.3 * r,
-                )
-            })
+            crumb(i, size)
         };
         bit = bit.numbered(chance(i, seed + 5));
         shape.add(
@@ -306,17 +524,52 @@ pub fn branch(seed: u64, long: f32, thick: f32) -> Shape {
 }
 
 /// A cushion of moss: sprigs leaning out from the middle, each with its scales.
-/// Coarser ones have fewer and thicker sprigs, for where they are far.
+/// Coarser ones have fewer and thicker sprigs, for where they are far. Of the fine ones every third
+/// is of the kind whose shoots stand apart like stars, and another has stalks with its spores.
 pub fn moss(seed: u64, wide: f32, tall: f32, coarse: bool) -> Shape {
-    let (count, whorls, thick) = if coarse { (54, 5, 1.55) } else { (130, 7, 1.) };
+    let starry = !coarse && seed % 3 == 2;
+    let (count, whorls, round, thick) = match (coarse, starry) {
+        (true, _) => (90, 6, 3, 1.1),
+        (_, true) => (80, 8, 8, 1.25),
+        _ => (230, 11, 3, 0.62),
+    };
+    let (tall, slim) = if starry {
+        (tall * 1.5, 0.45)
+    } else {
+        (tall, 1.)
+    };
     let mut shape = Shape::default();
+    if !coarse && seed % 3 == 0 {
+        for i in 0..22 {
+            let c = |k: u64| chance(seed * 7000 + i, k);
+            let (turn, r) = (c(0) * TAU, c(1).sqrt() * wide * 0.42);
+            let (from, long) = (
+                vec3(turn.cos(), 0., turn.sin()) * r,
+                tall * (1.5 + 1.3 * c(2)),
+            );
+            let lean = vec3(c(3) - 0.5, 0., c(4) - 0.5) * 0.7;
+            let stalk = Shape::tube(
+                Stuff::Wood,
+                3,
+                9,
+                |v| {
+                    let nod = (v - 0.7).max(0.) * 1.6;
+                    let at = from + (Vec3::Y * (v - nod * nod) + lean * (v * v + nod * nod)) * long;
+                    (at, if v > 0.84 { 0.011 } else { 0.0032 })
+                },
+                |_, _| 0.,
+            );
+            shape.add(&stalk.numbered(c(5)), Mat4::IDENTITY);
+        }
+    }
     for i in 0..count {
         let c = |k: u64| chance(seed * 5000 + i, k);
         let (turn, r) = (c(0) * TAU, c(1).sqrt());
         let from = vec3(turn.cos(), 0., turn.sin()) * r * wide * 0.5;
         let lean =
             vec3(turn.cos(), 0., turn.sin()) * r * 0.55 + vec3(c(2) - 0.5, 0., c(3) - 0.5) * 0.9;
-        let long = tall * (0.55 + 0.7 * c(4)) * (1. - 0.45 * r * r);
+        // No cushion is even: shoots stand up out of it and lie down over its margin.
+        let long = tall * (0.45 + 0.9 * c(4) * c(4)) * (1. - 0.45 * r * r);
         let side = lean.cross(Vec3::Y).normalize_or_zero();
         let place = move |v: f32| from + (Vec3::Y * v + lean * v * v * 0.8) * long;
         let mut sprig = Shape::default();
@@ -325,10 +578,11 @@ pub fn moss(seed: u64, wide: f32, tall: f32, coarse: bool) -> Shape {
             let at = place(v);
             let ahead = (place(v + 0.05) - at).normalize();
             let size = tall * 0.30 * thick * (1. - 0.55 * v);
-            for j in 0..3_u64 {
-                let spun = Quat::from_axis_angle(ahead, j as f32 * TAU / 3. + k as f32 * 1.1);
+            for j in 0..round {
+                let spun =
+                    Quat::from_axis_angle(ahead, j as f32 * TAU / round as f32 + k as f32 * 1.1);
                 let out = spun * ahead.cross(side + Vec3::X * 0.01).normalize();
-                let edge = ahead.cross(out) * size * 0.20;
+                let edge = ahead.cross(out) * size * 0.17 * slim;
                 let first = sprig.points.len() as u32;
                 let normal = (ahead - out * 0.5).normalize();
                 for (p, u, w) in [
@@ -386,12 +640,22 @@ pub fn frond(seed: u64, long: f32) -> Shape {
         for side in [-1., 1.] {
             let bow = 0.25 + 0.2 * chance(seed * 100 + i, 50);
             let own = chance(seed * 100 + i, if side > 0. { 51 } else { 52 });
+            let d = |n: u64| chance(seed * 100 + i, n + if side > 0. { 0 } else { 20 });
+            // Some are eaten short, and a few are gone.
+            let reach = reach
+                * (0.80 + 0.35 * d(60))
+                * match d(61) {
+                    m if m < 0.05 => continue,
+                    m if m < 0.17 => 0.25 + 0.5 * d(62),
+                    _ => 1.,
+                };
+            let (swept, bow) = (0.10 + 0.45 * d(63), bow * (0.4 + 0.9 * d(64)));
             let pinna = Shape::sheet(Stuff::Green, 2, 26, |u, w| {
                 // Lobes all along it.
                 let lobe =
                     0.45 + 0.55 * (((w * (12. + 2. * own) + own) * PI).sin().abs()).powf(0.6);
-                let wide = reach * 0.110 * (1. - w * 0.9) * lobe;
-                let out = right * side * w * reach + ahead * (0.30 * w + 0.10 * w * w) * reach;
+                let wide = reach * 0.130 * (1. - w * 0.9) * lobe;
+                let out = right * side * w * reach + ahead * (swept * w + 0.10 * w * w) * reach;
                 at + out
                     + ahead * (u - 0.5) * 2. * wide * side
                     + above * (-(w * w) * bow * reach + 0.10 * (u - 0.5).abs() * wide)
@@ -505,7 +769,7 @@ pub fn sprout(seed: u64, leaves: u64, tall: f32) -> Shape {
                 _ => 1.02,
             };
             let edge = 1. + (tooth - 1.) * x.abs().powi(6) + 0.10 * d(1) * x.signum();
-            let out = x * tree.outline(w.clamp(0.01, 0.99)) * 1.10 * edge;
+            let out = x * tree.outline(w.clamp(0.01, 0.99), 0.4) * 1.10 * edge;
             let side = if w < 0.02 { out * 0.4 } else { out };
             let ripple = wave * (w * (15. + 9. * d(2)) + x.signum() * 1.7).sin() * x * x;
             let at = vec3(
@@ -542,11 +806,26 @@ pub fn windflower(seed: u64) -> Shape {
     let mut shape = Shape::tube(Stuff::Green, 5, 10, |v| (top * v, 0.016), |_, _| 0.);
     let face =
         Quat::from_rotation_y(c(3) * TAU) * Quat::from_rotation_x(0.35 + 0.7 * chance(seed, 106));
-    for i in 0..6 {
+    for i in 0..6_u64 {
         let turned = face * Quat::from_rotation_y(i as f32 * TAU / 6.);
+        // Some are half shut or going over, and here and there a petal has dropped.
+        let d = |k: u64| chance(seed * 60 + i, k + 110);
+        if d(0) < 0.06 {
+            continue;
+        }
+        let (long, wide) = (0.27 + 0.10 * d(1), 0.080 + 0.050 * d(2));
+        let (lift, curl) = (
+            0.9 * chance(seed, 107).powi(2) + 0.25 * d(3),
+            0.16 * (d(4) - 0.3),
+        );
         let petal = Shape::sheet(Stuff::Petal, 4, 8, |u, v| {
-            let x = (0.5 - u) * 2. * 0.115 * (v * PI * 0.8 + 0.12).sin().powf(0.7);
-            vec3(x, 0.16 * v * v + 0.6 * x * x, 0.02 + 0.34 * v)
+            let x = (0.5 - u) * 2. * wide * (v * PI * 0.8 + 0.12).sin().powf(0.7);
+            let crease = 0.014 * (v * 9. + d(5) * 9. + u * 4.).sin() * v;
+            vec3(
+                x + 0.10 * (d(6) - 0.5) * v * v,
+                lift * long * v * v - curl * v.powi(4) + 0.9 * x * x + crease,
+                0.02 + long * v,
+            )
         });
         shape.add(&petal, Mat4::from_rotation_translation(turned, top));
     }
@@ -640,7 +919,7 @@ pub const SPIRES: [Spire; 5] = [
 
 /// One bell along z, its lower lip toward -y.
 fn bell(long: f32, wide: f32) -> Shape {
-    Shape::sheet(Stuff::Bell, 20, 12, |u, v| {
+    Shape::sheet(Stuff::Bell, 14, 9, |u, v| {
         let (sin, cos) = (u.fract() * TAU).sin_cos();
         let flare = smoothstep(0.80, 1., v);
         // Four lobes, of which the lowest stands out.
@@ -656,7 +935,7 @@ pub fn foxglove(seed: u64, spire: Spire) -> Shape {
     let c = |k: u64| chance(seed * 977 + 5, k);
     let mut shape = Shape::default();
     let leaf = |long: f32, k: u64| {
-        Shape::sheet(Stuff::Green, 8, 18, |u, v| {
+        Shape::sheet(Stuff::Green, 6, 13, |u, v| {
             let x = (0.5 - u) * 2.;
             let wide =
                 0.24 * long * (v * PI * 0.96 + 0.06).sin().powf(0.8) * smoothstep(-0.1, 0.45, v);
@@ -704,14 +983,14 @@ pub fn foxglove(seed: u64, spire: Spire) -> Shape {
             shape.add(&leaf(0.95 - 0.13 * i as f32, 50 + i), placed);
         }
     }
-    let bells = 24;
+    let bells = 19;
     for i in 0..bells {
         let up = i as f32 / (bells - 1) as f32;
         let from = at(0.33 + 0.655 * up);
         // All round the stalk, and then drawn to the side of the light.
         let round = (i as f32 * 2.399 + PI).rem_euclid(TAU) - PI;
         let turned = Quat::from_rotation_y(round * 0.68 + 0.3 * (c(100 + i) - 0.5));
-        let size = 1.12 - 0.66 * up + 0.16 * (c(140 + i) - 0.5);
+        let size = (1.0 - 0.62 * up) * (0.82 + 0.36 * c(140 + i));
         let (over, open) = match spire {
             Spire::Blooms(over, open) => (over, open),
             _ => (1.1, 1.1),

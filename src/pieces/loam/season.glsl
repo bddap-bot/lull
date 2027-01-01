@@ -33,8 +33,9 @@ vec2 cells(vec2 p) {
 
 // What color a leaf comes down in: brown to gold, some red and a few still green.
 vec3 just_fallen(float hue,float blot) {
- vec3 c=mix(vec3(0.32,0.170,0.070),vec3(0.46,0.315,0.115),smoothstep(0.35,0.75,hue));
- c=mix(c,vec3(0.33,0.095,0.045),smoothstep(0.84,0.97,hue));
+ vec3 c=mix(vec3(0.24,0.125,0.056),vec3(0.36,0.225,0.105),smoothstep(0.05,0.50,hue));
+ c=mix(c,vec3(0.47,0.315,0.095),smoothstep(0.58,0.78,hue));
+ c=mix(c,vec3(0.30,0.085,0.042),smoothstep(0.91,0.98,hue));
  return mix(vec3(0.22,0.24,0.060),c,smoothstep(0.0,0.10,hue+0.15*(blot-0.5)));
 }
 
@@ -91,8 +92,11 @@ float dappled(vec3 p,vec4 sway,float soft) {
  // Bare crowns let through more of it, and draw their boughs and twigs over that.
  float bare=0.8*(1.0-smoothstep(0.05,0.45,Weather.x));
  if(bare>0.0) {
-  float bough=abs(grain((q+sway.xy)*0.33+3.0).x-0.5),twig=abs(grain((q+sway.zw)*1.15+9.0).z-0.5);
-  lit=mix(lit,0.85*mix(smoothstep(0.01,0.09,bough)*(0.45+0.55*smoothstep(0.0,0.14,twig)),0.60,0.6*soft),bare);
+  // Each set of them runs its own way, nearly straight.
+  vec2 r=q+sway.xy,w=q+sway.zw;
+  float bough=abs(grain(vec2(dot(r,vec2(0.80,0.60))*0.045,dot(r,vec2(-0.60,0.80))*0.42)+3.0).x-0.5),arm=abs(grain(vec2(dot(r,vec2(0.94,-0.34))*0.07,dot(r,vec2(0.34,0.94))*0.60)+21.0).z-0.5);
+  float twig=min(abs(grain(vec2(dot(w,vec2(0.50,0.87))*0.16,dot(w,vec2(-0.87,0.50))*1.5)+9.0).z-0.5),abs(grain(vec2(dot(w,vec2(0.99,0.10))*0.22,dot(w,vec2(-0.10,0.99))*1.9)+33.0).x-0.5)*1.3);
+  lit=mix(lit,0.85*mix(smoothstep(0.0,0.10,bough)*(0.35+0.65*smoothstep(0.0,0.09,arm))*(0.55+0.45*smoothstep(0.0,0.12,twig)),0.60,0.6*soft),bare);
  }
  return lit*smoothstep(0.25,0.75,b);
 }

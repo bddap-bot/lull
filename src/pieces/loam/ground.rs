@@ -123,7 +123,7 @@ pub fn up(x: f32, away: f32) -> Vec3 {
 pub fn land() -> Shape {
     let far = 150_f32;
     let near = 3.2_f32;
-    Shape::sheet(Stuff::Soil, 340, 300, |u, v| {
+    Shape::sheet(Stuff::Soil, 250, 220, |u, v| {
         let away = near * (far / near).powf(v) - 1.;
         let x = (u - 0.5) * 2. * (away * 1.05 + 5.);
         let grit =
@@ -250,14 +250,14 @@ pub fn on_log(x: f32, away: f32) -> Option<f32> {
 }
 
 pub fn log() -> Shape {
-    let mut shape = Shape::tube(Stuff::Bark, 120, 420, log_at, |u, v| {
+    let mut shape = Shape::tube(Stuff::Bark, 96, 340, log_at, |u, v| {
         let (s, c) = (u * TAU).sin_cos();
         let bark =
             ridged(c * 3. + v * 2., s * 3. + 7.) * 0.5 + ridged(c * 6. + v * 23., s * 6.) * 0.5;
         let stripped = smoothstep(0.55, 0.62, fractal(c * 1.2 + v * 13., s * 1.2 + 3., 2));
         0.13 * (bark - 0.4) * (1. - stripped) - 0.10 * stripped
     });
-    shape = barked(shape, 120, LOG.2);
+    shape = barked(shape, 96, LOG.2);
     // Its broken end.
     let (end, radius) = log_at(1.);
     let axis = (end - log_at(0.98).0).normalize();
@@ -309,14 +309,14 @@ pub fn rocks() -> Vec<Shape> {
         .collect()
 }
 
-/// The land as the wind smooths snow over it.
-pub fn drifted(x: f32, away: f32) -> f32 {
+/// How high deep snow lies: the land as the wind smooths it.
+pub fn snowed(x: f32, away: f32) -> f32 {
     let ring = (0..8).map(|i| {
         let (s, c) = (i as f32 * TAU / 8.).sin_cos();
         height(x + 0.55 * c, away + 0.55 * s)
     });
     let round = (ring.sum::<f32>() + height(x, away)) / 9.;
-    round + 0.34 * (fractal(x * 0.42 + 70., away * 0.42, 3) - 0.42)
+    0.12 + round + 0.34 * (fractal(x * 0.42 + 70., away * 0.42, 3) - 0.42)
 }
 
 /// The top of deep snow: it rounds off what lies under it, thins out raggedly before the creek's
@@ -327,20 +327,30 @@ pub fn drift(trunks: impl Iterator<Item = (f32, f32, f32)>) -> Shape {
     let near = 3.2_f32;
     Shape::sheet(Stuff::Snow, 260, 230, |u, v| {
         let away = near * (far / near).powf(v) - 1.;
-        let x = (u - 0.5) * 2. * (away * 0.95 + 4.);
-        let from = (x - course(away)).abs() - breadth(away);
+        // Its columns run along the banks, closest together there, or its edge would be a saw.
+        let (side, off) = ((u - 0.5).signum(), (u - 0.5).abs() * 2.);
+        let (middle, half) = (course(away), breadth(away));
+        let wide = (away * 0.95 + 4. - side * middle - half).max(1.);
+        let t = ((off - 0.1) / 0.9).max(0.);
+        let from = -half * (1. - off / 0.1).max(0.) + wide * t * (0.4 + 0.6 * t);
+        let x = middle + side * (half + from);
         let melted: f32 = trunks
             .iter()
-            .map(|(tx, ta, r)| (-(((x - tx).hypot(away - ta) / r - 1.25).max(0.) * 1.6)).exp())
+            .map(|(tx, ta, r)| (-(((x - tx).hypot(away - ta) / r - 1.05).max(0.) * 2.6)).exp())
             .sum();
         let fine =
             0.035 * (noise(x * 3.1, away * 3.1) - 0.5) + 0.012 * (noise(x * 11., away * 11.) - 0.5);
-        let ragged = from + 1.1 * (fractal(x * 1.3 + 5., away * 1.3, 3) - 0.5);
+        // What has dropped from the crowns has pitted it, and lies on it in clods.
+        let fell = noise(x * 4.3 + 11., away * 4.3) - 0.10 * noise(x * 13., away * 13.);
+        let fine =
+            fine - 0.10 * smoothstep(0.62, 0.84, fell) + 0.07 * smoothstep(0.24, 0.16, fell + 0.12);
+        let ragged = from + 0.55 * (fractal(x * 1.3 + 5., away * 1.3, 3) - 0.5);
         let y = mix(
             height(x, away) - 0.80,
-            drifted(x, away) + 0.12 + fine,
-            smoothstep(0.25, 1.15, ragged) * smoothstep(0., 0.3, from),
-        ) - 0.9 * melted.min(1.);
+            snowed(x, away) + fine,
+            smoothstep(0.02, 0.42, ragged) * smoothstep(0., 0.2, from),
+        ) + 0.10 * (-((ragged - 0.55) / 0.30).powi(2)).exp()
+            - 0.9 * melted.min(1.);
         vec3(x, y, -away)
     })
 }
