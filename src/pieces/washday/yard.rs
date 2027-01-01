@@ -27,16 +27,21 @@ pub fn voices() -> impl Iterator<Item = Voice> {
         .chain((0..CREAKS).map(Voice::Creak))
 }
 
-/// How loud what goes round is in this wind. It makes room for the one note that is carried.
+/// The yard makes room for the one note that is carried.
+fn hushed(air: &Air) -> f32 {
+    1. - 0.75 * air.over
+}
+
+/// How loud what goes round is in this wind.
 pub fn loudness(voice: Voice, air: &Air) -> f32 {
     let force = |after: f64| (air.blows(after) / 4.5).min(1.3);
-    let held = 1. - 0.75 * air.over;
-    held * match voice {
-        Voice::Field => 0.14 + 0.55 * force(FAR * 1.7).powf(1.4),
-        Voice::Grass => 0.010 + 0.37 * force(-0.4).powf(1.3) + 0.25 * force(FAR).powf(1.5),
-        Voice::Cotton => 0.01 + 0.55 * force(NEAR).powf(1.6) + 0.18 * force(FAR).powf(1.6),
-        _ => 1.,
-    }
+    hushed(air)
+        * match voice {
+            Voice::Field => 0.14 + 0.55 * force(FAR * 1.7).powf(1.4),
+            Voice::Grass => 0.010 + 0.37 * force(-0.4).powf(1.3) + 0.25 * force(FAR).powf(1.5),
+            Voice::Cotton => 0.01 + 0.55 * force(NEAR).powf(1.6) + 0.18 * force(FAR).powf(1.6),
+            _ => 1.,
+        }
 }
 
 /// What is struck between two seconds of the epoch.
@@ -47,6 +52,7 @@ pub fn cues(from: f64, to: f64) -> Vec<Cue<Voice>> {
         let mut random = Random::new((gust.at * 8.) as u64 as u32);
         let mut strike = |at: f64, voice: Voice, volume: f32| {
             if from < at && at <= to {
+                let volume = volume * hushed(&Air::at(at));
                 heard.push(Cue { voice, volume });
             }
         };

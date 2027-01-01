@@ -337,12 +337,7 @@ pub fn takes(passage: &Passage) -> Vec<Take> {
             reed: Some(reed::Part {
                 keys,
                 pushes,
-                // Once somebody has the note, it may give way in peace.
-                tires: (out - 3.5).max(LEAD + 0.3)..if how.fails == Fails::Held {
-                    out - 0.9
-                } else {
-                    out + 2.2
-                },
+                tires: (out - 3.5).max(LEAD + 0.3)..out + 2.2,
                 chokes: if how.fails == Fails::Rising {
                     out - 0.05
                 } else {
@@ -582,7 +577,7 @@ pub fn takes(passage: &Passage) -> Vec<Take> {
         &mut random,
     );
     // Its first note is plucked where it can hardly be heard, comes up from below into what is left
-    // of the reed's, and once it is there nothing tells them apart until it moves on.
+    // of the reed's, and holds while that sags and rattles away.
     let note = part.starts;
     part.starts = note - 2.3;
     let begins_to = out - MEETS - 0.75;

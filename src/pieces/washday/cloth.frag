@@ -112,6 +112,8 @@ void main() {
  light+=Blue*0.42*pass*vec3(1.05,1.0,0.94);
  light+=(Gold*0.055+Blue*0.10)*vec3(0.72,0.70,0.34)*(1.0-sky);
  light+=Arch*(0.25+0.75*arched(n));
+ // In the evening the sky is brightest low behind the yard, and old cotton lets that in.
+ light+=Arch*(1.0-cut)*2.2*pass*exp(-7.0*max(v.y,0.0));
  // Laid flat by the wind, it has the lit land overhead shining down through it.
  light+=Arch*cut*7.6*max(arched(-normalize(0.5*n+whole))-0.08,0.0)*sqrt(pass);
  vec3 cotton=mix(vec3(0.80,0.765,0.69),vec3(0.86,0.85,0.83),max(cut,mend));

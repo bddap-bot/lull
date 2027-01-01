@@ -246,6 +246,8 @@ pub fn glass(part: &Part, t: f32) -> f32 {
 }
 
 const BLOCK: usize = 32;
+/// Seconds the string is stopped for before a pluck somewhere else.
+const STOPS: f32 = 0.10;
 
 /// Gives what each ear hears, the yard with it.
 pub async fn play(part: &Part, aside: f32, rate: f32) -> Vec<[f32; 2]> {
@@ -275,7 +277,8 @@ pub async fn play(part: &Part, aside: f32, rate: f32) -> Vec<[f32; 2]> {
     let (mut whisper, mut rough) = (Band::default(), Band::default());
     rough.tune(2600., 0.6, rate);
     let (mut next, mut thumb) = (0, 0);
-    let (mut place, mut level, mut damps) = (glass(part, 0.), 0_f32, 0_f32);
+    let (mut place, mut level) = (glass(part, 0.), 0_f32);
+    let (mut damps, mut stops) = (0_f32, 0_f32);
     let (pace, mut drift) = (random.range(4.3, 5.4), 0.);
     let mut rocks = random.share();
     let mut depth = 0.;
@@ -292,6 +295,10 @@ pub async fn play(part: &Part, aside: f32, rate: f32) -> Vec<[f32; 2]> {
         let soon = part.plucks.get(next).map_or(9., |pluck| pluck.at - t);
         let rests = if (0. ..0.045).contains(&soon) { 1. } else { 0. };
         damps += (rests - damps) * if rests > damps { 0.10 } else { 0.5 };
+        // Before a leap it stops the string, or what still rings would be heard to leap as well.
+        let leaps = (0. ..STOPS).contains(&soon)
+            && (glass(part, t + soon) - glass(part, t + soon - STOPS)).abs() > 1.5;
+        stops += (leaps as u8 as f32 - stops) * if leaps { 0.06 } else { 0.5 };
         while part.plucks.get(next).is_some_and(|pluck| pluck.at <= t) {
             let Pluck { hard, keen, .. } = part.plucks[next];
             let pitch = hertz(glass(part, t));
@@ -352,7 +359,7 @@ pub async fn play(part: &Part, aside: f32, rate: f32) -> Vec<[f32; 2]> {
         for (round, (off, seconds)) in lead.iter_mut().zip([(0.9998, 30.), (1.0004, 14.)]) {
             round.rings(
                 pitch,
-                seconds * (330. / pitch).powf(0.3) / (1. + 9. * damps),
+                seconds * (330. / pitch).powf(0.3) / (1. + 9. * damps + 150. * stops),
                 lost,
             );
             let late = round.late_for(pitch * off, rate);

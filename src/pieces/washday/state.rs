@@ -128,7 +128,7 @@ impl Air {
             epoch,
             breeze,
             gusts,
-            over: smoothstep(-2.3, -1.4, since) * smoothstep(2.8, 1.2, since),
+            over: smoothstep(-3.4, -1.9, since) * smoothstep(2.8, 1.2, since),
         }
     }
     /// Metres a second where a front comes so many seconds after it meets the near sheet.
