@@ -74,7 +74,7 @@ void main() {
  float pressed=clamp(Place.z*5.0,0.0,1.0);
  float wear=Place.w*(1.0-mend);
  // Limp cotton keeps every small crease it is given.
- vec2 slope=broad.xy*(0.34+0.5*pressed)+fine.xy*(0.20+0.25*pressed)*(1.0+1.1*wear);
+ vec2 slope=broad.xy*(0.34+0.5*pressed)+fine.xy*(0.12+0.25*pressed)*(1.0+0.9*wear);
  slope.x+=0.9*byFoot*draws+pucker;
  slope.y+=0.9*bySide*drawn;
  slope*=1.0-0.35*mend;
@@ -85,7 +85,7 @@ void main() {
  float slub=texture2D(Weave,vec2(m.x*0.45,m.y*9.0)).z+texture2D(Weave,vec2(m.x*9.0,m.y*0.45)).z-1.0;
  // Where it is worn there is less of it, and threads have gone from it.
  float ladder=smoothstep(0.30,0.48,texture2D(Weave,vec2(m.x*11.0,m.y*0.30)).z-0.5)+smoothstep(0.34,0.48,texture2D(Weave,vec2(m.x*0.27,m.y*12.0)).z-0.5);
- float worn=mix(1.0,1.26-0.66*wear,1.0-cut);
+ float worn=mix(1.0,1.36-0.92*wear,1.0-cut);
  float body=Cloth.z*worn*(1.0+(0.16+0.22*wear)*slub)*(1.0-0.45*wear*min(ladder,1.0));
 
  vec2 at=plate(falls(P).xy);
@@ -125,12 +125,12 @@ void main() {
  vec3 cotton=mix(vec3(0.80,0.765,0.69),vec3(0.86,0.85,0.83),max(cut,mend));
  // It has yellowed where it is still whole, and washed out where it is not. Two marks never came out.
  float yellow=(1.0-cut)*(1.0-mend)*(1.0-wear);
- cotton*=mix(vec3(1.0),vec3(1.0,0.965,0.885),yellow*(0.45+0.9*(broad.w+0.5)));
+ cotton*=mix(vec3(1.0),vec3(1.0,0.94,0.82),clamp(yellow*(0.45+1.1*(broad.w+0.5)),0.0,1.0));
  vec2 mark=m+0.045*(texture2D(Weave,m*0.9+0.17).xy-0.5);
  float one=length(mark-vec2(0.93,1.17))/0.105,two=length((mark-vec2(1.42,0.44))*vec2(1.0,1.5))/0.07;
  float rim_=(one-0.93)/0.06;
  float stain=max(0.14*(1.0-smoothstep(0.75,1.0,one))+0.75*exp(-rim_*rim_)*smoothstep(-0.25,0.25,broad.w+fine.w),0.6*(1.0-smoothstep(0.6,1.0,two)));
- cotton*=mix(vec3(1.0),vec3(0.93,0.85,0.70),stain*(1.0-cut)*(1.0-mend)*0.8);
+ cotton*=mix(vec3(1.0),vec3(0.90,0.79,0.60),stain*(1.0-cut)*(1.0-mend)*0.85);
  cotton*=mix(vec3(1.0),vec3(0.27,0.40,0.70),0.85*min(band,1.0));
  cotton*=1.0-0.30*clamp(thread,0.0,1.0);
  cotton*=1.0+0.10*broad.w+0.05*fine.w;

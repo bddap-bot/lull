@@ -14,8 +14,9 @@ pub const FORGETS: i64 = 660;
 const STILL: i64 = 60;
 const WITHIN: usize = 8;
 const GRAVITY: f32 = 9.8;
-/// How readily the cloth bends, and where it is hemmed.
+/// How readily the cloth bends, and slants, and bends where it is hemmed.
 const LIMP: f32 = 30.;
+const SHEAR: f32 = 12.;
 const HEM: f32 = 3.;
 /// Air on wet cotton: half the density of the air times what it catches, over the weight.
 const CATCHES: f32 = 3.1;
@@ -261,8 +262,8 @@ impl Sheet {
                     tie(here, (column, row + 1), 0.);
                 }
                 if column + 1 < columns && row + 1 < rows {
-                    tie(here, (column + 1, row + 1), 0.05);
-                    tie((column + 1, row), (column, row + 1), 0.05);
+                    tie(here, (column + 1, row + 1), SHEAR);
+                    tie((column + 1, row), (column, row + 1), SHEAR);
                 }
                 // A hem will not fold so small.
                 let stiff = |b: (usize, usize)| {
