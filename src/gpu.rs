@@ -269,8 +269,8 @@ pub fn update(texture: TextureId, texels: &[u8]) {
 
 pub struct Mesh {
     pub vertices: BufferId,
-    /// One entry of its own for each instance.
-    pub instances: Option<BufferId>,
+    /// Each has one entry of its own for each instance.
+    pub instances: Vec<BufferId>,
     pub indices: BufferId,
     pub count: i32,
 }
@@ -286,7 +286,7 @@ impl Mesh {
         let context = context();
         Self {
             vertices: context.new_buffer(BufferType::VertexBuffer, usage, vertices),
-            instances: None,
+            instances: vec![],
             indices: context.new_buffer(
                 BufferType::IndexBuffer,
                 BufferUsage::Immutable,
@@ -311,7 +311,7 @@ impl Mesh {
         Self::new(&[-1., -1., 1., -1., 1., 1., -1., 1.], &[0, 1, 2, 0, 2, 3])
     }
     pub fn with_instances(mut self, floats: usize) -> Self {
-        self.instances = Some(context().new_buffer(
+        self.instances.push(context().new_buffer(
             BufferType::VertexBuffer,
             BufferUsage::Stream,
             BufferSource::empty::<f32>(floats),
@@ -319,7 +319,11 @@ impl Mesh {
         self
     }
     pub fn place(&self, instances: &[f32]) {
-        context().buffer_update(self.instances.unwrap(), BufferSource::slice(instances));
+        self.place_in(0, instances);
+    }
+    /// What changes in one of several buffers, in the order they were asked for.
+    pub fn place_in(&self, which: usize, instances: &[f32]) {
+        context().buffer_update(self.instances[which], BufferSource::slice(instances));
     }
 }
 
@@ -368,11 +372,15 @@ impl Program {
             )
             .unwrap_or_else(|error| panic!("{error}"));
         let mut layouts = vec![BufferLayout::default()];
+        let buffers = shader.attributes.iter().map(|one| one.buffer_index).max();
         if shader.instanced {
-            layouts.push(BufferLayout {
-                step_func: VertexStep::PerInstance,
-                ..Default::default()
-            });
+            layouts.resize(
+                buffers.unwrap() + 1,
+                BufferLayout {
+                    step_func: VertexStep::PerInstance,
+                    ..Default::default()
+                },
+            );
         }
         Self {
             pipeline: context.new_pipeline(&layouts, shader.attributes, made, shader.params),
@@ -395,7 +403,7 @@ impl Program {
         let context = context();
         context.apply_pipeline(&self.pipeline);
         let mut vertex_buffers = vec![mesh.vertices];
-        vertex_buffers.extend(mesh.instances);
+        vertex_buffers.extend(&mesh.instances);
         context.apply_bindings(&Bindings {
             vertex_buffers,
             index_buffer: mesh.indices,

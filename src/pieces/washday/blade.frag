@@ -5,7 +5,7 @@ varying vec2 Lit;
 void main() {
  float aside=abs(Shape.x),half_=Shape.y,blur=Shape.z,t=Shape.w;
  float own=Own.x;
- float cover=clamp((half_+blur-aside)/(2.0*blur),0.0,1.0)*min(1.0,half_/blur*1.15);
+ float cover=clamp((half_+blur-aside)/(2.0*blur),0.0,1.0)*pow(min(1.0,half_/blur*1.15),Own.y>0.01?0.55:1.0);
  cover*=1.0-smoothstep(0.985,1.0,t);
  vec3 v=normalize(P-Eye);
  float forward=pow(max(dot(v,Sun),0.0),5.0);

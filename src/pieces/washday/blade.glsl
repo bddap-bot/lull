@@ -14,11 +14,17 @@ float blows(float after) {
 }
 // Seconds after the near sheet at which a front comes to a place.
 float after(vec3 p) { return (dot(p.xz,WAY)-MET)*SLOW; }
+vec3 tilted(vec3 p,vec3 away,float s,float c) {
+ float a=dot(p,away);
+ return p+away*(a*(c-1.0)+p.y*s)+vec3(0.0,p.y*(c-1.0)-a*s,0.0);
+}
 // One stem of grass, bent by the wind as it comes by.
 attribute vec2 position;
 attribute vec4 root;
 attribute vec4 kind;
+attribute vec2 push;
 // root: x, z, tall, wide. kind: which way it leans, how far, its own number, how much of a seed head.
+// push: which way the cloth has it over, and by how many radians.
 vec3 stem(float t,out vec3 along) {
  float own=kind.z;
  vec3 foot=vec3(root.x,0.0,root.y);
@@ -36,12 +42,20 @@ vec3 stem(float t,out vec3 along) {
  float b=over*t;
  float way=tall*(over>0.02?(1.0-cos(b))/over:0.0),high=tall*(over>0.02?sin(b)/over:t);
  along=vec3(to.x*sin(b),cos(b),to.y*sin(b));
- return foot+vec3(to.x*way,high,to.y*way);
+ vec3 off=vec3(to.x*way,high,to.y*way);
+ float pushed=length(push);
+ if(pushed>0.001) {
+  vec3 away=vec3(push.x,0.0,push.y)/pushed;
+  float by=pushed*(0.6+0.4*t),s=sin(by),c=cos(by);
+  off=tilted(off,away,s,c);
+  along=tilted(along,away,s,c);
+ }
+ return foot+off;
 }
 // Half as wide as it is there.
 float girth(float t) {
  float w=root.w*0.5;
  float leaf=w*(1.0-pow(t,2.2))*(0.55+0.45*smoothstep(0.0,0.25,t));
  float head=smoothstep(0.70,0.80,t)*(1.0-smoothstep(0.90,1.0,t));
- return mix(leaf,w*(0.34+head*3.6),step(0.01,kind.w));
+ return mix(leaf,w*(0.60+head*3.34),step(0.01,kind.w));
 }

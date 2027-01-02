@@ -37,8 +37,14 @@ pub mod loam_music;
 #[path = "pieces/loam/state.rs"]
 pub mod loam_state;
 
+#[path = "pieces/washday/brush.rs"]
+pub mod washday_brush;
 #[path = "pieces/washday/cloth.rs"]
 pub mod washday_cloth;
+#[path = "pieces/washday/grass.rs"]
+pub mod washday_grass;
+#[path = "pieces/washday/line.rs"]
+pub mod washday_line;
 #[path = "pieces/washday/music/mod.rs"]
 pub mod washday_music;
 #[path = "pieces/washday/state.rs"]

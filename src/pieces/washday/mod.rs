@@ -1,11 +1,12 @@
-mod grass;
 mod sound;
 
 use crate::gpu::{self, uniforms, Canvas, Mesh, Program, Shader};
 use crate::slowly::slowly;
 use lull::noise::{hash, mix};
-use lull::washday_cloth::{Cut, Sheet, Washing, SHEETS, STEPS};
-use lull::washday_state::{Air, Light, HOUR, MET, SLOW, WAY};
+use lull::washday_brush::{turns, winds};
+use lull::washday_cloth::{Cut, Sheet, Washing, MEND, SHEETS, STEPS};
+use lull::washday_grass::{self as grass, Yard};
+use lull::washday_state::{Air, Light, EARLY, HOUR, MET, SLOW, WAY};
 use macroquad::experimental::coroutines::{start_coroutine, Coroutine};
 use macroquad::miniquad::*;
 use macroquad::prelude::{
@@ -42,8 +43,6 @@ const SHEET: [(&str, UniformType); 3] = [
 ];
 const SHEET_FLOATS: usize = 12;
 const SHADE: u32 = 1024;
-/// The wind is told from so many seconds before it meets the near sheet.
-const EARLY: f32 = 3.;
 /// The ring, in hundreds of kilometres: its radius, how high the walls stand, and how far off the one is
 /// over which the light comes. And the radians by which it turns to the right of straight ahead.
 const RING: f32 = 10.;
@@ -77,7 +76,7 @@ fn numbers() -> String {
     let [near, far] = &SHEETS;
     let slope = (near.to.z - near.from.z) / (near.to.x - near.from.x);
     let cells = |gone: usize, points: usize| gone as f32 / (points - 1) as f32;
-    let told: [(&str, &[f32]); 12] = [
+    let told: [(&str, &[f32]); 13] = [
         ("R", &[RING]),
         ("WALL", &[WALL]),
         ("LIGHTWARD", &[LIGHTWARD]),
@@ -97,6 +96,7 @@ fn numbers() -> String {
                 0.5 * (near.from.y + near.to.y),
             ],
         ),
+        ("MEND", &MEND),
         ("WAY", &WAY),
         ("MET", &[MET]),
         ("SLOW", &[SLOW]),
@@ -143,8 +143,10 @@ impl Lit {
 struct Hung {
     mesh: Mesh,
     shade: Canvas,
-    cast: Mesh,
-    casts: usize,
+    /// What grows there, which throws its shadow on it.
+    grass: Mesh,
+    /// Where those are among all of it.
+    beside: Vec<usize>,
     vertices: Vec<f32>,
 }
 
@@ -155,8 +157,9 @@ pub struct Washday {
     grain: TextureId,
     weave: TextureId,
     weaving: Coroutine,
-    stems: Mesh,
-    stand: usize,
+    /// Farthest first, and how far the cloth has each of it over.
+    grass: Mesh,
+    pushed: Vec<[f32; 2]>,
     things: Mesh,
     sky: Program,
     cloth: Program,
@@ -237,98 +240,256 @@ impl super::Place for Washday {
     }
 }
 
-/// A box or a ribbon among the small things.
+/// What is made of wood, of wire and of cord.
 #[derive(Default)]
 struct Things {
     vertices: Vec<f32>,
+    indices: Vec<u16>,
 }
 /// Floats to a vertex.
-const SMALL: usize = 9;
+const SMALL: usize = 12;
+#[derive(Clone, Copy)]
+struct Stuff {
+    tint: Vec3,
+    /// From fresh wood, which is nothing, to wood long out in the rain. Less than nothing is not wood.
+    weathered: f32,
+}
+const CORD: Stuff = Stuff {
+    tint: vec3(0.42, 0.40, 0.36),
+    weathered: -1.,
+};
+const STEEL: Stuff = Stuff {
+    tint: vec3(0.30, 0.30, 0.31),
+    weathered: -2.,
+};
+/// A cut through a rod: its middle, and half of it each way.
+type Ring = (Vec3, Vec3, Vec3);
 impl Things {
-    fn vertex(&mut self, p: Vec3, n: Vec3, tint: Vec3) {
-        for v in [p, n, tint] {
+    /// A point of it, with how far round and along the wood it lies.
+    fn vertex(&mut self, p: Vec3, n: Vec3, [round, along]: [f32; 2], of: Stuff) -> u16 {
+        let place = vec3(round, along, of.weathered);
+        for v in [p, n, of.tint, place] {
             self.vertices.extend(v.to_array());
         }
+        (self.vertices.len() / SMALL - 1) as u16
     }
-    fn face(&mut self, corners: [Vec3; 4], n: Vec3, tint: Vec3) {
-        for i in [0, 1, 2, 0, 2, 3] {
-            self.vertex(corners[i], n, tint);
+    /// Lofted through its rings and closed at both ends. The corners are rounder the smaller `square` is,
+    /// and two would be a round one. No two with another `own` have the same grain.
+    fn rod(&mut self, rings: &[Ring], sides: usize, square: f32, own: f32, of: Stuff) {
+        let turn = |i: usize| (i as f32 / sides as f32 * std::f32::consts::TAU).sin_cos();
+        let mut along = own;
+        let mut before = rings[0].0;
+        let mut last = None;
+        for (middle, a, b) in rings {
+            along += middle.distance(before);
+            before = *middle;
+            let mut round = own * 7.;
+            let mut from = None;
+            for i in 0..=sides {
+                let (sin, cos) = turn(i);
+                let far = (cos.abs().powf(square) + sin.abs().powf(square)).powf(-1. / square);
+                let p = *middle + (*a * cos + *b * sin) * far;
+                let steep = |x: f32| x.signum() * x.abs().powf(square - 1.);
+                let n = a.normalize() * steep(cos) / a.length()
+                    + b.normalize() * steep(sin) / b.length();
+                round += from.map_or(0., |from: Vec3| from.distance(p));
+                from = Some(p);
+                let at = self.vertex(p, n.normalize(), [round, along], of);
+                if let (Some(last), 1..) = (last, i) {
+                    let under = last + i as u16;
+                    self.indices
+                        .extend([under - 1, under, at - 1, under, at, at - 1]);
+                }
+            }
+            last = Some((self.vertices.len() / SMALL - sides - 1) as u16);
         }
-    }
-    fn block(&mut self, middle: Vec3, axes: [Vec3; 3], tint: Vec3) {
-        for k in 0..3 {
-            let (a, b, c) = (axes[k], axes[(k + 1) % 3], axes[(k + 2) % 3]);
-            for side in [-1., 1.] {
-                let m = middle + a * side;
-                self.face(
-                    [m - b - c, m + b - c, m + b + c, m - b + c],
-                    a.normalize() * side,
-                    tint,
-                );
+        for (end, next) in [(0, 1), (rings.len() - 1, rings.len() - 2)] {
+            let (middle, a, b) = rings[end];
+            let n = (middle - rings[next].0).normalize();
+            let hub = self.vertex(middle, n, [own, 0.], of);
+            for i in 0..=sides {
+                let (sin, cos) = turn(i);
+                let far = (cos.abs().powf(square) + sin.abs().powf(square)).powf(-1. / square);
+                let p = (a * cos + b * sin) * far;
+                let at = self.vertex(middle + p, n, [own + p.length(), 0.], of);
+                if i > 0 {
+                    self.indices.extend([hub, at - 1, at]);
+                }
             }
         }
     }
     /// A cord, seen as a ribbon that always faces the eye, and never thinner than a hair of the picture.
-    fn cord(&mut self, points: &[Vec3], thick: f32, tint: Vec3) {
+    fn cord(&mut self, points: &[Vec3], thick: f32) {
+        let mut along = 0.;
         for pair in points.windows(2) {
-            let along = pair[1] - pair[0];
-            let side = |p: Vec3| {
-                along.cross(p - EYE).normalize() * (0.5 * thick).max(0.00045 * (p - EYE).length())
-            };
-            let (a, b) = (side(pair[0]), side(pair[1]));
-            let n = (EYE - pair[0]).normalize();
-            self.face(
-                [pair[0] - a, pair[1] - b, pair[1] + b, pair[0] + a],
-                (n + vec3(0., 0.6, 0.)).normalize(),
-                tint,
-            );
+            let way = pair[1] - pair[0];
+            let n = ((EYE - pair[0]).normalize() + vec3(0., 0.6, 0.)).normalize();
+            let mut corners = [0; 4];
+            for (k, p) in pair.iter().enumerate() {
+                let off = *p - EYE;
+                let side = way.cross(off).normalize() * (0.5 * thick).max(0.00045 * off.length());
+                corners[2 * k] = self.vertex(*p - side, n, [0., along], CORD);
+                corners[2 * k + 1] = self.vertex(*p + side, n, [1., along], CORD);
+                along += way.length();
+            }
+            along -= way.length();
+            let [a, b, c, d] = corners;
+            self.indices.extend([a, c, d, a, d, b]);
         }
+    }
+
+    /// Two slats and a spring. The jaws are where it holds on, and they are drawn down the way it is pulled.
+    fn peg(&mut self, at: Vec3, along: Vec3, down: Vec3, own: f32) {
+        let through = along.cross(down).normalize();
+        let along = down.cross(through);
+        // How far from the tip of the jaws, where a slat ends inside and outside, and how wide it is.
+        const SLAT: [[f32; 4]; 8] = [
+            [0.000, 0.0006, 0.0030, 0.0042],
+            [0.004, 0.0006, 0.0054, 0.0054],
+            [0.016, 0.0006, 0.0066, 0.0058],
+            [0.022, 0.0024, 0.0068, 0.0058],
+            [0.036, 0.0012, 0.0076, 0.0058],
+            [0.052, 0.0036, 0.0088, 0.0058],
+            [0.076, 0.0070, 0.0106, 0.0054],
+            [0.081, 0.0078, 0.0098, 0.0040],
+        ];
+        let tip = at + down * 0.020;
+        let old = hash((own * 91.) as i32, 5);
+        let wood = Stuff {
+            tint: vec3(0.54, 0.41, 0.27).lerp(vec3(0.40, 0.36, 0.31), old),
+            weathered: 0.25 + 0.3 * old,
+        };
+        for side in [-1., 1.] {
+            let ring = |[up, inside, outside, wide]: [f32; 4]| {
+                let middle = tip - down * up + through * side * 0.5 * (inside + outside);
+                (middle, along * wide, through * 0.5 * (outside - inside))
+            };
+            self.rod(&SLAT.map(ring), 8, 3.5, own + side, wood);
+            // The spring comes round over the back of the slat.
+            for up in [0.031, 0.041] {
+                let wire = tip - down * up + through * side * 0.0082;
+                self.wire(wire - along * 0.0066, wire + along * 0.0066, 0.0011);
+            }
+        }
+        let coil = tip - down * 0.036;
+        self.wire(coil - along * 0.0076, coil + along * 0.0076, 0.0034);
+    }
+    /// A straight piece of steel, or a bolt.
+    fn wire(&mut self, from: Vec3, to: Vec3, thick: f32) {
+        let a = (to - from).any_orthogonal_vector().normalize() * thick;
+        let b = (to - from).cross(a).normalize() * thick;
+        self.rod(&[(from, a, b), (to, a, b)], 6, 2., 0., STEEL);
     }
 }
 
-/// The line, the pegs and the post.
-fn small(washing: &Washing, share: f32) -> Vec<f32> {
+/// The post stands here, its arm is so high, and reaches so far to either side.
+const POST: Vec3 = vec3(3.34, 0., 4.18);
+const ARM: f32 = 2.13;
+const REACH: f32 = 0.50;
+/// Metres the post gives for each part of a line's pull.
+const GIVES: f32 = 1.8e-6;
+
+/// The lines, the pegs and the post.
+fn small(washing: &Washing, share: f32) -> Things {
     let mut things = Things::default();
-    let (cord, wood) = (vec3(0.42, 0.40, 0.36), vec3(0.46, 0.36, 0.25));
-    let (grey, post) = (vec3(0.30, 0.28, 0.25), vec3(3.34, 0., 4.18));
-    for sheet in &washing.sheets {
-        let [left, right] = sheet.cut.line;
-        let pegs = sheet.pegs(share);
-        let mut points = vec![left];
-        points.extend(&pegs);
-        // Bare line sags under nothing but itself.
-        let last = pegs[pegs.len() - 1];
-        for i in 1..=14 {
-            let t = i as f32 / 14.;
-            points.push(last.lerp(right, t) - vec3(0., 0.10 * t * (1. - t), 0.));
+    let lines = washing
+        .sheets
+        .each_ref()
+        .map(|sheet| (sheet, sheet.line.between(share)));
+    let gives = lines
+        .iter()
+        .map(|(sheet, points)| sheet.line.hauls(points) * GIVES)
+        .sum::<Vec3>()
+        * vec3(1., 0., 1.);
+    for (sheet, mut points) in lines {
+        let (line, own) = (&sheet.line, sheet.cut.own);
+        for (i, point) in points.iter_mut().enumerate() {
+            *point += gives * line.beyond(i);
         }
-        things.cord(&points, 0.0045, cord);
-        let spare = sheet.cut.spare.iter().map(|share| last.lerp(right, *share));
-        for (i, peg) in pegs.iter().copied().chain(spare).enumerate() {
-            let along = (right - left).normalize();
-            let tilt = 0.16 * (hash(i as i32, sheet.cut.own as i32) - 0.5);
-            let down = (vec3(0., 1., 0.) + along * tilt).normalize();
-            let through = along.cross(down).normalize();
-            for side in [-1., 1.] {
-                things.block(
-                    peg + down * -0.006 + through * 0.0055 * side,
-                    [along * 0.0050, down * 0.036, through * 0.0038],
-                    wood,
-                );
-            }
+        let along = (sheet.cut.line[1] - sheet.cut.line[0]).normalize();
+        // No one pins them all alike.
+        let turned = |i: usize, down: Vec3| {
+            let by = |k: i32| hash(i as i32 + 17 * k, own as i32) - 0.5;
+            let turn = 1.1 * by(1);
+            let side = along * turn.cos() + along.cross(Vec3::Y) * turn.sin();
+            (side, (down + along * 0.14 * by(2)).normalize())
+        };
+        for (i, pull) in line.pegged.iter().zip(sheet.pulls(share)) {
+            let (side, down) = turned(*i, pull);
+            things.peg(points[*i], side, down, own + *i as f32);
         }
+        for i in &line.spare {
+            // One that holds nothing stands on the line, and leans as the line is carried off.
+            let (side, down) = turned(*i, Vec3::NEG_Y + line.aside(points[*i]) * 7.);
+            things.peg(points[*i], side, down, own + *i as f32);
+        }
+        // Wound round the arm, and what is left over hangs down.
+        let end = points[points.len() - 1];
+        let arm = vec3(end.x, ARM + gives.y, end.z);
+        let wound = |i: i32| {
+            let (sin, cos) = (i as f32 * 0.7).sin_cos();
+            let far = (cos.powi(4) + sin.powi(4)).powf(-0.25);
+            arm + vec3(-0.032 * cos * far, 0.041 * sin * far, 0.0012 * i as f32)
+        };
+        points.extend((1..32).map(wound));
+        let loose = points[points.len() - 1];
+        let swung = line.aside(points[line.spare[0]]) * 1.5;
+        points.extend([0.3, 0.6, 1.].map(|t: f32| {
+            loose + vec3(-0.012 * t, -0.17 * t, 0.014 * (t * 5. + own).sin()) + swung * t * t
+        }));
+        things.cord(&points, 0.0045);
     }
-    things.block(
-        post + vec3(0., 1.06, 0.),
-        [vec3(0.042, 0., 0.), vec3(0., 1.06, 0.), vec3(0., 0., 0.042)],
-        grey,
-    );
-    things.block(
-        post + vec3(0., 2.05, 0.),
-        [vec3(0.032, 0., 0.), vec3(0., 0.032, 0.), vec3(0., 0., 0.48)],
-        grey,
-    );
-    things.vertices
+
+    let wood = Stuff {
+        tint: vec3(0.40, 0.35, 0.29),
+        weathered: 1.,
+    };
+    let (x, z) = (Vec3::X, Vec3::Z);
+    // It was never quite straight, and bends from the ground up.
+    let stands = |y: f32| {
+        let t = y / ARM;
+        POST + vec3(0.016 * (t * 2.2).sin(), y, -0.012 * (t * 2.9).sin()) + gives * t * t
+    };
+    let upright = [0., 0.22, 0.5, 0.8, 1.1, 1.4, 1.7, 1.98, 2.245, 2.27, 2.28].map(|y: f32| {
+        let worn = 1. + 0.07 * (hash((y * 100.) as i32, 3) - 0.5);
+        let half = (0.050 - 0.0045 * y)
+            * worn
+            * if y > 2.275 {
+                0.5
+            } else if y > 2.26 {
+                0.86
+            } else {
+                1.
+            };
+        (stands(y), x * half, z * half)
+    });
+    things.rod(&upright, 20, 5., 0., wood);
+    let top = stands(ARM);
+    let arm = [-1., -0.985, -0.7, -0.35, 0., 0.35, 0.7, 0.985, 1.].map(|t: f32| {
+        let worn = if t.abs() > 0.99 {
+            0.72
+        } else {
+            1. - 0.06 * t.abs()
+        };
+        let droops = vec3(0., -0.006 * t * t, REACH * t);
+        (top + droops, x * 0.030 * worn, Vec3::Y * 0.038 * worn)
+    });
+    things.rod(&arm, 16, 5., 3., wood);
+    for side in [-1., 1.] {
+        let (low, high) = (
+            stands(1.68) + z * side * 0.03,
+            top + vec3(0., -0.02, side * 0.34),
+        );
+        let way = (high - low).normalize();
+        let across = way.cross(x) * 0.021;
+        let strut = [0., 0.5, 1.].map(|t| (low.lerp(high, t), x * 0.017, across));
+        things.rod(&strut, 12, 5., 5. + side, wood);
+        let bolt = high - way * 0.055 - x * 0.016;
+        things.wire(bolt, bolt - x * 0.012, 0.0075);
+    }
+    let bolt = top - x * 0.036;
+    things.wire(bolt, bolt - x * 0.016, 0.010);
+    things
 }
 
 impl Washday {
@@ -341,17 +502,19 @@ impl Washday {
         let cotton = [
             VertexAttribute::new("position", VertexFormat::Float3),
             VertexAttribute::new("normal", VertexFormat::Float3),
-            VertexAttribute::new("place", VertexFormat::Float3),
+            VertexAttribute::new("place", VertexFormat::Float4),
         ];
         let tinted = [
             cotton[0].clone(),
             cotton[1].clone(),
             VertexAttribute::new("tint", VertexFormat::Float3),
+            VertexAttribute::new("place", VertexFormat::Float3),
         ];
         let stem = [
             VertexAttribute::new("position", VertexFormat::Float2),
             VertexAttribute::with_buffer("root", VertexFormat::Float4, 1),
             VertexAttribute::with_buffer("kind", VertexFormat::Float4, 1),
+            VertexAttribute::with_buffer("push", VertexFormat::Float2, 2),
         ];
         let flat = [VertexAttribute::new("position", VertexFormat::Float2)];
         let solid = PipelineParams {
@@ -377,33 +540,37 @@ impl Washday {
                 attributes,
                 instanced: attributes
                     .iter()
-                    .any(|attribute| attribute.buffer_index == 1),
+                    .any(|attribute| attribute.buffer_index > 0),
                 uniforms,
                 textures,
                 params,
             })
         };
-        let stems = grass::stems();
+        let yard = Yard::grown();
         let (strip, strips) = grass::strip(PARTS);
-        let field = Mesh::new(&strip, &strips).with_instances(stems.len() * grass::FLOATS);
-        field.place(stems.as_flattened());
-        let hung = SHEETS.each_ref().map(|cut| {
+        let grown = |stems: &[grass::Stem]| {
+            let mesh = Mesh::new(&strip, &strips)
+                .with_instances(stems.as_flattened().len())
+                .with_instances(2 * stems.len());
+            mesh.place(stems.as_flattened());
+            mesh
+        };
+        let tall = yard.tall();
+        let hung = [0, 1].map(|i| {
+            let cut = &SHEETS[i];
             let sheet = Sheet::new(cut);
             let mut vertices = vec![];
             sheet.vertices(1., &mut vertices);
-            let casts = grass::behind(cut, &stems);
-            let cast = Mesh::new(&strip, &strips).with_instances(casts.len() * grass::FLOATS);
-            cast.place(casts.as_flattened());
             Hung {
                 mesh: Mesh::moving(vertices.len(), &sheet.indices()),
                 shade: Canvas::new((SHADE, SHADE), FilterMode::Linear, false),
-                cast,
-                casts: casts.len(),
+                grass: grown(&tall[i]),
+                beside: yard.beside[i].clone(),
                 vertices,
             }
         });
         let epoch = crate::wall_time();
-        let washing = Washing::new(epoch);
+        let washing = Washing::new(epoch, tall);
         let things = small(&washing, 1.);
         let weave = gpu::texture(
             (SIDE as u32, SIDE as u32),
@@ -426,12 +593,9 @@ impl Washday {
             weaving: start_coroutine(async move {
                 gpu::update(weave, &slowly(0.3, woven()).await);
             }),
-            stand: stems.len(),
-            stems: field,
-            things: Mesh::moving(
-                things.len(),
-                &(0..(things.len() / SMALL) as u16).collect::<Vec<_>>(),
-            ),
+            grass: grown(&yard.stems),
+            pushed: vec![[0.; 2]; yard.stems.len()],
+            things: Mesh::moving(things.vertices.len(), &things.indices),
             sky: program(
                 &with(&[include_str!("sky.vert")]),
                 &with(&[common, include_str!("sky.frag")]),
@@ -491,7 +655,7 @@ impl Washday {
                 &with(&[common, include_str!("thing.frag")]),
                 &tinted,
                 &SCENE,
-                &[],
+                &["Grain"],
                 solid,
             ),
             glare: program(
@@ -568,10 +732,7 @@ impl Washday {
         let view = flat * Mat4::look_to_lh(EYE, ahead, Vec3::Y);
         let back = view.inverse();
         let lit = Lit::at(epoch);
-        let wheel = |every: f64| (epoch / every).fract() as f32;
-        let turns = [wheel(5.3), wheel(3.1), wheel(0.57)];
         let hem = self.washing.sheets[0].hem::<4>(share);
-        let wind: [f32; 16] = std::array::from_fn(|i| air.blows((i as f32 - EARLY) as f64));
         let scene: [f32; SCENE_FLOATS] = uniforms(&[
             &view.to_cols_array(),
             &EYE.to_array(),
@@ -581,10 +742,20 @@ impl Washday {
             &lit.arch.to_array(),
             &hem,
         ]);
-        let blown: [f32; BLOWN_FLOATS] = uniforms(&[&turns, &wind]);
+        // The grass keeps to the cloth, where that is still behind.
+        let felt = epoch.min(self.washing.reached());
+        let blown: [f32; BLOWN_FLOATS] = uniforms(&[&turns(felt), &winds(&Air::at(felt))]);
 
         gpu::flush();
-        for (sheet, hung) in self.washing.sheets.iter().zip(&mut self.hung) {
+        for ((sheet, grass), hung) in (self.washing.sheets.iter())
+            .zip(&self.washing.grass)
+            .zip(&mut self.hung)
+        {
+            let pushed: Vec<[f32; 2]> = grass.pushed(sheet.cut, share).collect();
+            hung.grass.place_in(1, pushed.as_flattened());
+            for (i, push) in hung.beside.iter().zip(pushed) {
+                self.pushed[*i] = push;
+            }
             sheet.vertices(share, &mut hung.vertices);
             hung.mesh.lay(&hung.vertices);
             let own = Self::sheet(sheet.cut, dot);
@@ -593,16 +764,17 @@ impl Washday {
             self.shade.draw(&hung.mesh, &[], &told, 1);
             let told: [f32; SCENE_FLOATS + BLOWN_FLOATS + SHEET_FLOATS] =
                 uniforms(&[&scene, &blown, &own]);
-            self.cast.draw(&hung.cast, &[], &told, hung.casts);
+            self.cast.draw(&hung.grass, &[], &told, hung.beside.len());
             gpu::end();
         }
-        self.things.lay(&small(&self.washing, share));
+        self.grass.place_in(1, self.pushed.as_flattened());
+        self.things.lay(&small(&self.washing, share).vertices);
 
         gpu::begin_screen((w as u32, h as u32));
         unsafe { get_internal_gl() }
             .quad_context
             .clear(None, Some(1.), None);
-        self.thing.draw(&self.things, &[], &scene, 1);
+        self.thing.draw(&self.things, &[self.grain], &scene, 1);
         for (cut, hung) in SHEETS.iter().zip(&self.hung) {
             let told: [f32; SCENE_FLOATS + SHEET_FLOATS] =
                 uniforms(&[&scene, &Self::sheet(cut, dot)]);
@@ -613,7 +785,7 @@ impl Washday {
         let told: [f32; SCENE_FLOATS + 20] = uniforms(&[&scene, &lit.hour, &back.to_cols_array()]);
         self.sky.draw(&self.square, &[self.grain], &told, 1);
         let told: [f32; SCENE_FLOATS + BLOWN_FLOATS] = uniforms(&[&scene, &blown]);
-        self.blade.draw(&self.stems, &[], &told, self.stand);
+        self.blade.draw(&self.grass, &[], &told, self.pushed.len());
 
         let told: [f32; SCENE_FLOATS + 16] = uniforms(&[&scene, &back.to_cols_array()]);
         self.glare.draw(&self.square, &[], &told, 1);

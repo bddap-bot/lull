@@ -1,7 +1,7 @@
 //! Where the grass stands.
-use lull::noise::{noise, smoothstep};
-use lull::synth::Random;
-use lull::washday_cloth::{Cut, SHEETS};
+use crate::noise::{noise, smoothstep};
+use crate::synth::Random;
+use crate::washday_cloth::{Cut, SHEETS};
 
 /// Of each stem: where it is rooted, how tall and wide it is, which way and how far it leans, a
 /// number of its own, and whether it bears seed.
@@ -9,7 +9,7 @@ pub const FLOATS: usize = 8;
 pub type Stem = [f32; FLOATS];
 
 /// Farthest first.
-pub fn stems() -> Vec<Stem> {
+fn stems() -> Vec<Stem> {
     let mut random = Random::new(20);
     let mut stems: Vec<Stem> = vec![];
     let mut stand = |random: &mut Random, x: f32, z: f32, tall: f32, wide: f32, seed: bool| {
@@ -89,17 +89,39 @@ pub fn stems() -> Vec<Stem> {
     stems
 }
 
-/// Those that stand between a sheet and the light.
-pub fn behind(cut: &Cut, stems: &[Stem]) -> Vec<Stem> {
-    stems
-        .iter()
-        .filter(|stem| {
-            let past = stem[1] - cut.depth(stem[0]);
-            let aside = stem[0] - cut.from.x;
-            (0.05..1.7).contains(&past) && (-1.6..cut.wide + 0.4).contains(&aside) && stem[2] > 0.28
-        })
-        .copied()
-        .collect()
+/// Where a stem stands from a sheet, if that can come to it or has its shadow.
+fn beside(cut: &Cut, stem: &Stem) -> Option<f32> {
+    let past = stem[1] - cut.depth(stem[0]);
+    let aside = stem[0] - cut.from.x;
+    let there =
+        (-0.7..1.7).contains(&past) && (-1.6..cut.wide + 0.4).contains(&aside) && stem[2] > 0.28;
+    there.then_some(past.abs())
+}
+
+/// All that grows, and which of it stands by each of the sheets.
+pub struct Yard {
+    pub stems: Vec<Stem>,
+    pub beside: [Vec<usize>; 2],
+}
+impl Yard {
+    pub fn grown() -> Self {
+        let stems = stems();
+        let mut by = [vec![], vec![]];
+        for (i, stem) in stems.iter().enumerate() {
+            let [near, far] = SHEETS.each_ref().map(|cut| beside(cut, stem));
+            match (near, far) {
+                (Some(near), Some(far)) => by[(far < near) as usize].push(i),
+                (Some(_), None) => by[0].push(i),
+                (None, Some(_)) => by[1].push(i),
+                _ => (),
+            }
+        }
+        Self { stems, beside: by }
+    }
+    pub fn tall(&self) -> [Vec<Stem>; 2] {
+        let of = |by: &Vec<usize>| by.iter().map(|i| self.stems[*i]).collect();
+        self.beside.each_ref().map(of)
+    }
 }
 
 /// Two triangles to each of so many parts of a stem.

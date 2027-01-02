@@ -96,6 +96,8 @@ pub const WAY: [f32; 2] = [0.30, 0.95];
 pub const MET: f32 = 2.08;
 /// Seconds a front takes for a metre of that.
 pub const SLOW: f32 = 0.947;
+/// The wind is told from so many seconds before it meets the near sheet.
+pub const EARLY: f32 = 3.;
 
 fn wander(seconds: f64, every: f64, own: i32) -> f32 {
     let at = seconds / every;

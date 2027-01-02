@@ -19,7 +19,14 @@ a lift on its way to the rim.
 - Each sheet is a net of threads on pegs, stepped 60 times a second and eight times within each
   step, and blown by the same wind that bends the grass and is heard in it. Cloth keeps its length,
   bends, catches the wind and spills it when it is edge-on.
-- The steps follow the clock, and a sheet all but forgets within nine seconds how it hung, so
+- The corner that was cut from the far sheet is missing from its net too. Hems and the patch are
+  heavier than the rest. The old sheet is not one cloth any more: where it is worn it is limp, has
+  stretched, and lets more light through.
+- Each line is a cord under tension. The sheets weigh it down, pull it about and lift it when they
+  fill; the pegs lean the way the cloth pulls them, and the post gives a little.
+- Tall grass beside a sheet is pushed over by it, held down while the cloth drags across, and let
+  go, when it springs back and sways.
+- The steps follow the clock, and a sheet all but forgets within eleven seconds how it hung, so
   everyone sees nearly the same folds, whenever they open the page.
 - Light is followed from the mirrors through the stems behind a sheet and through its own layers to
   the eye: hems, the patch and cloth seen edge-on are darker, and old cotton is thinner in the
@@ -51,6 +58,7 @@ when a sheet fills or falls, and a creak of the line.
 
 ## Limits
 
-The cloth goes through itself, the grass and the line. The gust lasts longer at the far sheet than
+The cloth goes through itself and the line, and for a moment in a hard gust through some of the
+grass, which does not push back. The gust lasts longer at the far sheet than
 at the near one, and the yard hushes for the note that is carried. A device too slow for 60 steps a
 second shows the sheets late, by seconds at worst.
