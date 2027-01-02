@@ -29,7 +29,7 @@ pub fn voices() -> impl Iterator<Item = Voice> {
 
 /// The yard makes room for the one note that is carried.
 fn hushed(air: &Air) -> f32 {
-    1. - 0.75 * air.over
+    1. - 0.70 * air.over
 }
 
 /// How loud what goes round is in this wind.
@@ -38,8 +38,8 @@ pub fn loudness(voice: Voice, air: &Air) -> f32 {
     hushed(air)
         * match voice {
             Voice::Field => 0.14 + 0.55 * force(FAR * 1.7).powf(1.4),
-            Voice::Grass => 0.010 + 0.37 * force(-0.4).powf(1.3) + 0.25 * force(FAR).powf(1.5),
-            Voice::Cotton => 0.01 + 0.55 * force(NEAR).powf(1.6) + 0.18 * force(FAR).powf(1.6),
+            Voice::Grass => 0.010 + 0.25 * force(-0.4).powf(1.3) + 0.25 * force(FAR).powf(1.5),
+            Voice::Cotton => 0.01 + 0.37 * force(NEAR).powf(1.6) + 0.18 * force(FAR).powf(1.6),
             _ => 1.,
         }
 }
@@ -68,13 +68,13 @@ pub fn cues(from: f64, to: f64) -> Vec<Cue<Voice>> {
                 strike(
                     at + fills as f64,
                     Voice::Flap(which),
-                    0.34 * hard * near * soft,
+                    0.28 * hard * near * soft,
                 );
                 let falls = (lasts + falls) as f64;
                 strike(
                     at + falls,
                     Voice::Flap((which + 2) % FLAPS),
-                    0.22 * hard * near * soft,
+                    0.18 * hard * near * soft,
                 );
                 if creaks {
                     strike(

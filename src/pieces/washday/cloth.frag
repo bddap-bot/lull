@@ -62,7 +62,7 @@ void main() {
   thread+=mend*stitches(run*0.62,in_,0.0062)*1.3;
   pucker+=exp(-abs(in_-0.004)/0.012)*(texture2D(Weave,vec2(run*8.0,0.29)).x-0.5)*1.6;
  }
- // Three threads of indigo, mostly washed out.
+ // Three threads of indigo, mostly washed out of the mend.
  float s=cut>0.5?m.x-0.205:q.x-0.031;
  float band=line(s,0.0105)+line(s-0.0240,0.0042)+line(s+0.0240,0.0042);
  band*=cut>0.5?1.0:mend;
@@ -131,7 +131,7 @@ void main() {
  float rim_=(one-0.93)/0.06;
  float stain=max(0.14*(1.0-smoothstep(0.75,1.0,one))+0.75*exp(-rim_*rim_)*smoothstep(-0.25,0.25,broad.w+fine.w),0.6*(1.0-smoothstep(0.6,1.0,two)));
  cotton*=mix(vec3(1.0),vec3(0.90,0.79,0.60),stain*(1.0-cut)*(1.0-mend)*0.85);
- cotton*=mix(vec3(1.0),vec3(0.27,0.40,0.70),0.85*min(band,1.0));
+ cotton*=mix(vec3(1.0),mix(vec3(0.27,0.40,0.70),vec3(0.14,0.25,0.58),cut),mix(0.85,0.95,cut)*min(band,1.0));
  cotton*=1.0-0.30*clamp(thread,0.0,1.0);
  cotton*=1.0+0.10*broad.w+0.05*fine.w;
  vec3 c=film(cotton*light*1.2);

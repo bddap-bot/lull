@@ -241,6 +241,13 @@ pub fn begin_screen((width, height): (u32, u32)) {
         height,
     );
 }
+/// What is drawn is hidden by what was there, and hides nothing after it. Without `depth_write` miniquad
+/// would not test it either.
+pub fn leaving_depth(draw: impl FnOnce()) {
+    unsafe { gl::glDepthMask(0) };
+    draw();
+    unsafe { gl::glDepthMask(1) };
+}
 pub fn end() {
     context().end_render_pass();
 }

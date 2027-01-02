@@ -512,13 +512,22 @@ impl Sheet {
         }
     }
 
-    /// How high the lower hem hangs at so many places along it.
-    pub fn hem<const N: usize>(&self, share: f32) -> [f32; N] {
-        let first = (self.cut.rows - 1) * self.cut.columns;
-        std::array::from_fn(|i| {
-            let at = first + i * (self.cut.columns - 1) / (N - 1);
-            self.was[at].lerp(self.at[at], share).y
-        })
+    /// At so many places along it: how high the lower hem hangs, how far that is behind the line, and
+    /// how much farther the cloth goes for each metre up from there.
+    pub fn hangs<const N: usize>(&self, share: f32) -> [[f32; N]; 3] {
+        let (columns, rows) = (self.cut.columns, self.cut.rows);
+        let at = |row: usize, i: usize| {
+            let at = row * columns + i * (columns - 1) / (N - 1);
+            let p = self.was[at].lerp(self.at[at], share);
+            (p.y, p.z - self.cut.depth(p.x))
+        };
+        let mut hangs = [[0.; N]; 3];
+        for i in 0..N {
+            let ((low, out), (high, there)) = (at(rows - 1, i), at(rows * 2 / 3, i));
+            let slant = (there - out) / (high - low).max(0.1);
+            (hangs[0][i], hangs[1][i], hangs[2][i]) = (low, out, slant.clamp(-1.5, 0.5));
+        }
+        hangs
     }
 
     /// Which way the cloth pulls each of the pegs that hold it.
@@ -695,7 +704,7 @@ mod tests {
             let mut washing = hung(carried - 6.);
             let hems = |washing: &Washing| {
                 [0, 1].map(|i| {
-                    let hem = washing.sheets[i].hem::<9>(1.);
+                    let [hem, ..] = washing.sheets[i].hangs::<9>(1.);
                     hem.iter().sum::<f32>() / 9.
                 })
             };

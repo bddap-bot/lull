@@ -5,6 +5,8 @@ void main() {
  vec3 p=stem(position.y,along);
  vec3 side=vec3(Across.z,0.0,-Across.x);
  vec3 at=falls(p);
+ float leans=side.z/dot(Sun,side);
+ at.z=(at.z-swung(p.y,at.x)*leans)/(1.0-across(Slant,at.x)*Sun.y*leans);
  vec3 fall=along-Sun*dot(along,side)/dot(Sun,side);
  vec3 aside=normalize(cross(fall,side));
  float half_=girth(position.y),blur=0.0028+0.007*max(at.z,0.0);

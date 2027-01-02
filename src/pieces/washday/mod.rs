@@ -22,7 +22,7 @@ const TAKES_IN: f32 = 0.873;
 /// of the sheets.
 const NARROWEST: f32 = 1.05;
 
-const SCENE: [(&str, UniformType); 7] = [
+const SCENE: [(&str, UniformType); 9] = [
     ("View", UniformType::Mat4),
     ("Eye", UniformType::Float3),
     ("Sun", UniformType::Float3),
@@ -30,8 +30,10 @@ const SCENE: [(&str, UniformType); 7] = [
     ("Blue", UniformType::Float3),
     ("Arch", UniformType::Float3),
     ("Hem", UniformType::Float4),
+    ("Swing", UniformType::Float4),
+    ("Slant", UniformType::Float4),
 ];
-const SCENE_FLOATS: usize = 16 + 15 + 4;
+const SCENE_FLOATS: usize = 16 + 15 + 12;
 /// What bends the grass.
 const BLOWN: [(&str, UniformType); 2] =
     [("Turns", UniformType::Float3), ("Wind", UniformType::Mat4)];
@@ -638,7 +640,6 @@ impl Washday {
                 &stem,
                 &[&SCENE[..], &BLOWN].concat(),
                 &[],
-                // Nothing is tested that does not write; they stand in order, so what is soft of them may.
                 PipelineParams {
                     depth_test: Comparison::LessOrEqual,
                     depth_write: true,
@@ -732,24 +733,30 @@ impl Washday {
         let view = flat * Mat4::look_to_lh(EYE, ahead, Vec3::Y);
         let back = view.inverse();
         let lit = Lit::at(epoch);
-        let hem = self.washing.sheets[0].hem::<4>(share);
-        let scene: [f32; SCENE_FLOATS] = uniforms(&[
-            &view.to_cols_array(),
-            &EYE.to_array(),
-            &lit.sun.to_array(),
-            &lit.gold.to_array(),
-            &lit.blue.to_array(),
-            &lit.arch.to_array(),
-            &hem,
-        ]);
+        let [scene, other] = self
+            .washing
+            .sheets
+            .each_ref()
+            .map(|sheet| -> [f32; SCENE_FLOATS] {
+                uniforms(&[
+                    &view.to_cols_array(),
+                    &EYE.to_array(),
+                    &lit.sun.to_array(),
+                    &lit.gold.to_array(),
+                    &lit.blue.to_array(),
+                    &lit.arch.to_array(),
+                    sheet.hangs::<4>(share).as_flattened(),
+                ])
+            });
         // The grass keeps to the cloth, where that is still behind.
         let felt = epoch.min(self.washing.reached());
         let blown: [f32; BLOWN_FLOATS] = uniforms(&[&turns(felt), &winds(&Air::at(felt))]);
 
         gpu::flush();
-        for ((sheet, grass), hung) in (self.washing.sheets.iter())
+        for (((sheet, grass), hung), scene) in (self.washing.sheets.iter())
             .zip(&self.washing.grass)
             .zip(&mut self.hung)
+            .zip([&scene, &other])
         {
             let pushed: Vec<[f32; 2]> = grass.pushed(sheet.cut, share).collect();
             hung.grass.place_in(1, pushed.as_flattened());
@@ -760,10 +767,10 @@ impl Washday {
             hung.mesh.lay(&hung.vertices);
             let own = Self::sheet(sheet.cut, dot);
             hung.shade.begin(Some([0.; 4]));
-            let told: [f32; SCENE_FLOATS + SHEET_FLOATS] = uniforms(&[&scene, &own]);
+            let told: [f32; SCENE_FLOATS + SHEET_FLOATS] = uniforms(&[scene, &own]);
             self.shade.draw(&hung.mesh, &[], &told, 1);
             let told: [f32; SCENE_FLOATS + BLOWN_FLOATS + SHEET_FLOATS] =
-                uniforms(&[&scene, &blown, &own]);
+                uniforms(&[scene, &blown, &own]);
             self.cast.draw(&hung.grass, &[], &told, hung.beside.len());
             gpu::end();
         }
@@ -785,7 +792,8 @@ impl Washday {
         let told: [f32; SCENE_FLOATS + 20] = uniforms(&[&scene, &lit.hour, &back.to_cols_array()]);
         self.sky.draw(&self.square, &[self.grain], &told, 1);
         let told: [f32; SCENE_FLOATS + BLOWN_FLOATS] = uniforms(&[&scene, &blown]);
-        self.blade.draw(&self.grass, &[], &told, self.pushed.len());
+        // They stand in order, and what is soft of one would hide what shows through it.
+        gpu::leaving_depth(|| self.blade.draw(&self.grass, &[], &told, self.pushed.len()));
 
         let told: [f32; SCENE_FLOATS + 16] = uniforms(&[&scene, &back.to_cols_array()]);
         self.glare.draw(&self.square, &[], &told, 1);

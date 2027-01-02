@@ -576,13 +576,13 @@ pub fn takes(passage: &Passage) -> Vec<Take> {
         None,
         &mut random,
     );
-    // Its first note is plucked where it can hardly be heard, comes up from below into what is left
+    // Its first note is plucked softly under the reed's, comes up from below into what is left
     // of the reed's, and is still there when that catches and breaks off.
     let note = part.starts;
     part.starts = note - 2.3;
     let begins_to = out - MEETS - 0.75;
     part.plucks[0].at = begins_to;
-    part.plucks[0].keen = 0.24;
+    part.plucks[0].keen = 1.1;
     part.moves.insert(
         0,
         Move {
@@ -608,8 +608,9 @@ pub fn takes(passage: &Passage) -> Vec<Take> {
         thumb.hard *= 0.6;
     }
     part.lets_up = vec![
-        (begins_to, 0.),
-        (begins_to + 0.25, 0.65),
+        (begins_to - 0.02, 0.),
+        (begins_to, 0.62),
+        (begins_to + 0.25, 0.68),
         (begins_to + 0.7, 1.15),
         (out - 0.4, 1.),
         (out + 0.8, 1.8),

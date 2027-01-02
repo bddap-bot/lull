@@ -7,20 +7,29 @@ uniform vec3 Gold;
 // What the sky sheds, and what the lit land overhead does, from the right.
 uniform vec3 Blue;
 uniform vec3 Arch;
-// How high the near sheet's hem hangs, from left to right.
+// How a sheet hangs, from left to right: how high its hem, how far that is behind its line, and how
+// much farther the cloth goes for each metre up from there. The near one, but where a shadow is thrown.
 uniform vec4 Hem;
+uniform vec4 Swing;
+uniform vec4 Slant;
 const float TAU=6.2831853;
 
+float across(vec4 of,float at) {
+ at=clamp(at,0.0,1.0)*3.0;
+ return at<1.0?mix(of.x,of.y,at):at<2.0?mix(of.y,of.z,at-1.0):mix(of.z,of.w,at-2.0);
+}
+// How far behind its line the cloth is, at a height and so far along.
+float swung(float high,float at) { return across(Swing,at)+across(Slant,at)*(high-across(Hem,at)); }
 // How much of the light the near sheet takes from a place on this side of it.
 float shaded(vec3 p) {
- float t=(LINE.x+LINE.y*p.x-p.z)/(Sun.z-LINE.y*Sun.x);
- if(t<0.0) return 0.0;
+ float to=LINE.x+LINE.y*p.x-p.z,nears=Sun.z-LINE.y*Sun.x;
+ // Where the light comes through is known once it is known how far the cloth has swung there.
+ float at=(p.x+Sun.x*to/nears-SPAN.x)/SPAN.y;
+ float t=(to+swung(p.y,at))/(nears-across(Slant,at)*Sun.y);
  vec3 h=p+Sun*t;
  float u=h.x-SPAN.x;
- float at=clamp(u/SPAN.y,0.0,1.0)*3.0;
- float hem=at<1.0?mix(Hem.x,Hem.y,at):at<2.0?mix(Hem.y,Hem.z,at-1.0):mix(Hem.z,Hem.w,at-2.0);
- float soft=0.05+0.03*t;
- return smoothstep(-soft,soft,h.y-hem)*(1.0-smoothstep(SPAN.z-soft,SPAN.z+soft,h.y))
+ float soft=0.05+0.03*max(t,0.0);
+ return smoothstep(-0.03,0.05,t)*smoothstep(-soft,soft,h.y-across(Hem,u/SPAN.y))*(1.0-smoothstep(SPAN.z-soft,SPAN.z+soft,h.y))
   *smoothstep(-soft,soft,u)*smoothstep(-soft,soft,SPAN.y-u);
 }
 // A film's answer to light: a shoulder for the bright, a toe for the dark.
