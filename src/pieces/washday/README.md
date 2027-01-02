@@ -24,8 +24,8 @@ a lift on its way to the rim.
   stretched, and lets more light through.
 - Each line is a cord under tension. The sheets weigh it down, pull it about and lift it when they
   fill; the pegs lean the way the cloth pulls them, and the post gives a little.
-- Tall grass beside a sheet is pushed over by it, held down while the cloth drags across, and let
-  go, when it springs back and sways.
+- Tall grass beside a sheet is pushed over by it and let go, when it springs back and sways. Where
+  the sheet has passed over a stalk and swings back, the hem draws that down under itself.
 - The steps follow the clock, and a sheet all but forgets within eleven seconds how it hung, so
   everyone sees nearly the same folds, whenever they open the page.
 - Light is followed from the mirrors through the stems behind a sheet and through its own layers to
@@ -58,7 +58,7 @@ when a sheet fills or falls, and a creak of the line.
 
 ## Limits
 
-The cloth goes through itself and the line, and for a moment in a hard gust through some of the
-grass, which does not push back. The gust lasts longer at the far sheet than
-at the near one, and the yard hushes for the note that is carried. A device too slow for 60 steps a
-second shows the sheets late, by seconds at worst.
+The cloth goes through itself and the line. Grass does not push back on it, and a fast fold may
+catch a stalk for a frame or two. The gust lasts longer at the far sheet than at the near one, and
+the yard hushes for the note that is carried. A device too slow for 60 steps a second shows the
+sheets late, by seconds at worst.
