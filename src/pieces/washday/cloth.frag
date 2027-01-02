@@ -74,7 +74,7 @@ void main() {
  float pressed=clamp(Place.z*5.0,0.0,1.0);
  float wear=Place.w*(1.0-mend);
  // Limp cotton keeps every small crease it is given.
- vec2 slope=broad.xy*(0.34+0.5*pressed)+fine.xy*(0.12+0.25*pressed)*(1.0+0.9*wear);
+ vec2 slope=broad.xy*(0.34+0.16*cut+0.5*pressed)+fine.xy*(0.12+0.25*pressed)*(1.0+0.9*wear);
  slope.x+=0.9*byFoot*draws+pucker;
  slope.y+=0.9*bySide*drawn;
  slope*=1.0-0.35*mend;
@@ -100,14 +100,14 @@ void main() {
  // The face turned to the eye is lit from behind as a rule, and sometimes from before.
  float back=clamp(-through,0.0,1.0),front=clamp(through,0.0,1.0);
  // Good cotton hands the light on to every side, and glows when the wind lays it along the light.
- float aloft=cut*smoothstep(0.22,0.70,abs(n.y));
+ float aloft=cut*smoothstep(0.15,0.80,abs(whole.y));
  // Turned aside, the cloth has more of itself in the way: that is what draws a fold against the light.
  float deep=0.5/max(back,mix(0.16,0.7,aloft))+0.5/max(abs(dot(n,v)),0.22);
  float pass=exp(-body*layers*mix(1.0,deep,0.85));
  float forward=pow(max(dot(v,Sun),0.0),14.0);
  vec3 warm=mix(vec3(1.0,0.84,0.62),vec3(1.0,0.97,0.92),pass);
  float clear=(1.0-0.86*min(shade.g,1.0))*exp(-body*1.35*others);
- float falls=mix(0.05+0.95*back*back,0.03+2.5*pow(abs(dot(n,vec3(-0.74,0.36,0.57))),2.6),aloft);
+ float falls=mix(0.05+0.95*back*back,0.10+1.6*pow(abs(dot(n,vec3(-0.74,0.36,0.57))),1.5),aloft);
  vec3 light=Gold*warm*pass*falls*(mix(0.155,0.40,cut)+0.46*forward)*clear;
  light+=Gold*front*0.30*clear;
  // What the sky and the ground shed on the near face, and what comes through from behind.
@@ -120,8 +120,8 @@ void main() {
  // In the evening the sky is brightest low behind the yard, and old cotton lets that in.
  light+=Arch*(1.0-cut)*2.2*pass*exp(-7.0*max(v.y,0.0));
  // Laid flat by the wind, it has the lit land overhead shining down through it.
- float down=0.5+0.5*dot(-normalize(0.15*n+whole),ARCHED);
- light+=Arch*cut*7.0*down*down*down*down*sqrt(pass);
+ float down=0.5+0.5*dot(-normalize(0.6*n+whole),ARCHED);
+ light+=Arch*cut*6.0*down*down*down*sqrt(pass);
  vec3 cotton=mix(vec3(0.80,0.765,0.69),vec3(0.86,0.85,0.83),max(cut,mend));
  // It has yellowed where it is still whole, and washed out where it is not. Two marks never came out.
  float yellow=(1.0-cut)*(1.0-mend)*(1.0-wear);

@@ -180,7 +180,7 @@ pub async fn play(part: &Part, rate: f32) -> Vec<f32> {
         }
         if t >= part.chokes {
             let ragged = 0.35 + 0.65 * (PI * rattle).sin().powi(2);
-            air += 1.3 * noise * ragged * pressure.max(0.) * ease((t - part.chokes) / 0.06);
+            air += 3.0 * noise * ragged * pressure.max(0.) * ease((t - part.chokes) / 0.06);
         }
         sounding.retain(|tongue| {
             let sounds = t < tongue.key.until + 0.06;
@@ -215,7 +215,7 @@ pub enum Fails {
     /// It has gone down to a thread and comes back, for somebody has the note. It catches once more
     /// and breaks off.
     Held,
-    /// Pumped up again it breaks up while it is still rising, and then there is only air.
+    /// It catches once, and pumped up again it hardly speaks before there is only air.
     Rising,
 }
 
@@ -253,16 +253,13 @@ pub fn spent(from: f32, gives_out: f32, loud: f32, fails: Fails, random: &mut Ra
                 before(1.40, 0.24),
                 before(1.05, 0.78 * loud),
                 before(0.82, 0.30),
-                before(0.52, 0.90 * loud),
-                before(0.43, 0.16),
-                before(0.36, 0.20),
-                before(0.27, 1.05 * loud),
-                before(0.21, 0.24),
-                before(0.10, 1.20 * loud),
-                before(-0.14, 0.34),
-                before(-0.26, 0.42),
-                before(-0.60, 0.16),
-                before(-1.3, 0.),
+                before(0.70, 0.22),
+                before(0.35, 0.33),
+                before(0.05, 0.56 * loud),
+                before(-0.25, 0.50),
+                before(-0.60, 0.30),
+                before(-1.0, 0.12),
+                before(-1.6, 0.),
             ]);
             return pushes;
         }
