@@ -215,7 +215,7 @@ pub enum Fails {
     /// It has gone down to a thread and comes back, for somebody has the note. It catches once more
     /// and breaks off.
     Held,
-    /// Pumped up again it is still rising when it breaks off, and nothing is left.
+    /// Pumped up again it breaks up while it is still rising, and then there is only air.
     Rising,
 }
 
@@ -253,7 +253,12 @@ pub fn spent(from: f32, gives_out: f32, loud: f32, fails: Fails, random: &mut Ra
                 before(1.40, 0.24),
                 before(1.05, 0.78 * loud),
                 before(0.82, 0.30),
-                before(0.05, 1.20 * loud),
+                before(0.52, 0.90 * loud),
+                before(0.43, 0.16),
+                before(0.36, 0.20),
+                before(0.27, 1.05 * loud),
+                before(0.21, 0.24),
+                before(0.10, 1.20 * loud),
                 before(-0.14, 0.34),
                 before(-0.26, 0.42),
                 before(-0.60, 0.16),

@@ -41,8 +41,8 @@ const inChromium = () =>
   });
 
 // WebKit's optimizing compiler now and then breaks the forest's trees while they are built:
-// https://github.com/bddap-bot/lull/issues/15. What goes to the forest there is begun again. Any other
-// error fails.
+// https://github.com/bddap-bot/lull/issues/15. What goes to the forest there is begun again on another
+// page, and the first is given up. Any other error fails.
 const knownTrap = /^Out of bounds memory access/;
 let trapped;
 async function pastTheTrap(body) {
@@ -59,11 +59,15 @@ async function pastTheTrap(body) {
 async function open(browser, device, { url = address, piece = "dice", script, deviceScaleFactor = 1 } = {}) {
   const context = await browser.newContext({ ...device, deviceScaleFactor });
   const page = await context.newPage();
+  // What is left of a page after that fails at whatever it is still asked for.
+  let lost = false;
   page.on("pageerror", (error) => {
+    if (lost) return;
     if (!trapped || browser.browserType() !== webkit || !knownTrap.test(error.message)) assert.fail(error);
+    lost = true;
     trapped();
   });
-  page.on("console", (message) => { if (message.type() === "error" && !message.text().startsWith("Ignored attempt to cancel a touchcancel event with cancelable=false")) assert.fail(message.text()); });
+  page.on("console", (message) => { if (!lost && message.type() === "error" && !message.text().startsWith("Ignored attempt to cancel a touchcancel event with cancelable=false")) assert.fail(message.text()); });
   await page.addInitScript(() => {
     globalThis.galleryChanged = () => { globalThis.playing = true; };
     globalThis.hold = false;

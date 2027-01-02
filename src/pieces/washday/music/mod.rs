@@ -182,8 +182,13 @@ fn bends(
                 .map(|stop| home + number(stop));
             let mut first = stops.next().unwrap();
             let next = stops.clone().next().unwrap_or(first);
-            // The glass need not come all the way each time.
-            if !tied && !slow && (next - first).abs() >= 2. && random.share() < 0.8 {
+            // The glass need not come all the way each time. A long way up it never does, for that would
+            // be a whoop.
+            if !tied
+                && !slow
+                && (next - first).abs() >= 2.
+                && (random.share() < 0.8 || next > first)
+            {
                 first = next - random.range(0.4, 0.9) * (next - first).signum();
             }
             match place {
@@ -339,7 +344,7 @@ pub fn takes(passage: &Passage) -> Vec<Take> {
                 pushes,
                 tires: (out - 3.5).max(LEAD + 0.3)..out + 2.2,
                 chokes: match how.fails {
-                    Fails::Rising => out - 0.05,
+                    Fails::Rising => out - 0.10,
                     Fails::Held => out + 0.45,
                     _ => f32::INFINITY,
                 },

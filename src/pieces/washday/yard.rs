@@ -39,7 +39,7 @@ pub fn loudness(voice: Voice, air: &Air) -> f32 {
         * match voice {
             Voice::Field => 0.14 + 0.55 * force(FAR * 1.7).powf(1.4),
             Voice::Grass => 0.010 + 0.25 * force(-0.4).powf(1.3) + 0.25 * force(FAR).powf(1.5),
-            Voice::Cotton => 0.01 + 0.37 * force(NEAR).powf(1.6) + 0.18 * force(FAR).powf(1.6),
+            Voice::Cotton => 0.01 + 0.27 * force(NEAR).powf(1.6) + 0.18 * force(FAR).powf(1.6),
             _ => 1.,
         }
 }
@@ -174,7 +174,7 @@ impl Voice {
                                 let (_, body) = bands[0].through(noise, 330. + 260. * a, 0.8, rate);
                                 let (_, rub) = bands[1].through(noise, 980. + 500. * b, 0.8, rate);
                                 let (_, thread) = bands[2].through(noise, 2600., 0.7, rate);
-                                smooth * (0.55 * body + 0.34 * rub + 0.10 * thread)
+                                smooth * (0.55 * body + 0.24 * rub + 0.05 * thread)
                             }
                         };
                     }
