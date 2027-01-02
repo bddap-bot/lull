@@ -771,16 +771,33 @@ mod tests {
                     let from = carried - 7.;
                     let mut washing = Washing::new(from, tall);
                     washing.follow(from, usize::MAX);
-                    let mut through = [0.; 2];
+                    let (mut through, mut passed) = (0, 0);
+                    let mut before = [vec![], vec![]];
                     for i in 1..=1200 {
-                        washing.follow(from + i as f64 / 60., usize::MAX);
-                        for (through, grass) in through.iter_mut().zip(&washing.grass) {
-                            // Before the gust that carries there is no reason for any.
-                            assert!(i > 90 || grass.through == 0., "{number}: {i}");
-                            *through += grass.through / 1200.;
+                        let epoch = from + i as f64 / 60.;
+                        washing.follow(epoch, usize::MAX);
+                        let at = washing.reached();
+                        for ((sheet, grass), before) in
+                            (washing.sheets.iter().zip(&washing.grass)).zip(&mut before)
+                        {
+                            let now = grass.through(sheet, at, &Air::at(at));
+                            through += now.iter().filter(|now| now.0).count();
+                            let pairs = before.iter().zip(&now);
+                            passed += pairs
+                                .filter(|(was, now): &(&(bool, Option<bool>), _)| {
+                                    was.1.is_some_and(|was| now.1 == Some(!was))
+                                })
+                                .count();
+                            *before = now;
                         }
                     }
-                    assert!(through.iter().all(|share| *share < 0.005), "{through:?}");
+                    // A few are caught for a step or two when the cloth comes down on them fastest.
+                    assert!(through < 20 && passed < 4, "{number}: {through}, {passed}");
+                    for (sheet, grass) in washing.sheets.iter().zip(&washing.grass) {
+                        let over = |push: [f32; 2]| push[0].hypot(push[1]);
+                        let most = grass.pushed(sheet.cut, 1.).map(over).fold(0., f32::max);
+                        assert!(most < 0.8, "{number}: one still lies, {most}");
+                    }
                 });
             }
         });
