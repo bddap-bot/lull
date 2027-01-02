@@ -297,7 +297,7 @@ pub async fn play(part: &Part, aside: f32, rate: f32) -> Vec<[f32; 2]> {
         damps += (rests - damps) * if rests > damps { 0.10 } else { 0.5 };
         // Before a leap it stops the string, or what still rings would be heard to leap as well.
         let leaps = (0. ..STOPS).contains(&soon)
-            && (glass(part, t + soon) - glass(part, t + soon - STOPS)).abs() > 1.5;
+            && (glass(part, t + soon) - glass(part, t + soon - STOPS)).abs() > 0.3;
         stops += (leaps as u8 as f32 - stops) * if leaps { 0.06 } else { 0.5 };
         while part.plucks.get(next).is_some_and(|pluck| pluck.at <= t) {
             let Pluck { hard, keen, .. } = part.plucks[next];
@@ -342,8 +342,8 @@ pub async fn play(part: &Part, aside: f32, rate: f32) -> Vec<[f32; 2]> {
             .iter()
             .find(|shake| (shake.at..shake.until).contains(&t))
             .map_or(0., |shake| {
-                let grown = ease((t - shake.at) / 0.7);
-                shake.cents * grown * (1. - 0.7 * ease((t - shake.at - 0.9) / 2.2))
+                let grown = ease((t - shake.at) / 1.5);
+                shake.cents * grown * (1. - 0.7 * ease((t - shake.at - 1.7) / 2.2))
             });
         depth += 0.02 * (wanted - depth);
         // A wrist does not keep time.

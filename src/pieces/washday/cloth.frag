@@ -115,7 +115,8 @@ void main() {
  // In the evening the sky is brightest low behind the yard, and old cotton lets that in.
  light+=Arch*(1.0-cut)*2.2*pass*exp(-7.0*max(v.y,0.0));
  // Laid flat by the wind, it has the lit land overhead shining down through it.
- light+=Arch*cut*7.6*max(arched(-normalize(0.5*n+whole))-0.08,0.0)*sqrt(pass);
+ float down=0.5+0.5*dot(-normalize(0.15*n+whole),ARCHED);
+ light+=Arch*cut*7.0*down*down*down*down*sqrt(pass);
  vec3 cotton=mix(vec3(0.80,0.765,0.69),vec3(0.86,0.85,0.83),max(cut,mend));
  cotton*=mix(vec3(1.0),vec3(0.27,0.40,0.70),0.85*min(band,1.0));
  cotton*=1.0-0.30*clamp(thread,0.0,1.0);

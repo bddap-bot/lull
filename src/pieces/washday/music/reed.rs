@@ -212,7 +212,8 @@ pub enum Fails {
     Slowly,
     /// It is there and then it is not.
     AtOnce,
-    /// It has gone down to a thread and comes back, for somebody has the note, and then lets go.
+    /// It has gone down to a thread and comes back, for somebody has the note. It catches once more
+    /// and breaks off.
     Held,
     /// Pumped up again it is still rising when it breaks off, and nothing is left.
     Rising,
@@ -267,9 +268,12 @@ pub fn spent(from: f32, gives_out: f32, loud: f32, fails: Fails, random: &mut Ra
                 before(1.45, 0.25),
                 before(0.85, 0.60 * loud),
                 before(0.10, 0.50 * loud),
-                before(-0.5, 0.25),
-                before(-1.1, 0.13),
-                before(-2.0, 0.),
+                before(-0.10, 0.06),
+                before(-0.20, 0.06),
+                before(-0.28, 0.66 * loud),
+                before(-0.45, 0.52),
+                before(-0.60, 0.05),
+                before(-0.90, 0.),
             ]);
             return pushes;
         }

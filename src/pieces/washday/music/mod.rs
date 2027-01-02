@@ -184,7 +184,7 @@ fn bends(
             let next = stops.clone().next().unwrap_or(first);
             // The glass need not come all the way each time.
             if !tied && !slow && (next - first).abs() >= 2. && random.share() < 0.8 {
-                first = next - random.range(0.5, 1.3) * (next - first).signum();
+                first = next - random.range(0.4, 0.9) * (next - first).signum();
             }
             match place {
                 None => part.starts = first,
@@ -218,7 +218,7 @@ fn bends(
                 } else {
                     (
                         random.range(0.03, 0.16),
-                        (0.13 + 0.07 * way) * random.range(0.9, 1.3),
+                        (0.30 + 0.06 * way) * random.range(0.9, 1.3),
                     )
                 };
                 part.moves.push(Move {
@@ -233,9 +233,9 @@ fn bends(
             let sways = random.share();
             if shakes && sways > 0.3 {
                 let (waits, cents) = if sways > 0.72 {
-                    (random.range(0.2, 0.4), random.range(13., 22.))
+                    (random.range(0.5, 0.9), random.range(11., 18.))
                 } else {
-                    (random.range(0.5, 1.), random.range(7., 13.))
+                    (random.range(0.7, 1.2), random.range(7., 12.))
                 };
                 part.shakes.push(Shake {
                     at: ready + waits,
@@ -338,10 +338,10 @@ pub fn takes(passage: &Passage) -> Vec<Take> {
                 keys,
                 pushes,
                 tires: (out - 3.5).max(LEAD + 0.3)..out + 2.2,
-                chokes: if how.fails == Fails::Rising {
-                    out - 0.05
-                } else {
-                    f32::INFINITY
+                chokes: match how.fails {
+                    Fails::Rising => out - 0.05,
+                    Fails::Held => out + 0.45,
+                    _ => f32::INFINITY,
                 },
                 lasting: out + 2.2,
                 seed: random.count(1, 1 << 20) as u32,
@@ -577,7 +577,7 @@ pub fn takes(passage: &Passage) -> Vec<Take> {
         &mut random,
     );
     // Its first note is plucked where it can hardly be heard, comes up from below into what is left
-    // of the reed's, and holds while that sags and rattles away.
+    // of the reed's, and is still there when that catches and breaks off.
     let note = part.starts;
     part.starts = note - 2.3;
     let begins_to = out - MEETS - 0.75;

@@ -29,8 +29,9 @@ vec3 film(vec3 c) {
  c=clamp(c*(2.51*c+0.03)/(c*(2.43*c+0.59)+0.14),0.0,1.0);
  return pow(c,vec3(1.0/2.2));
 }
-// How a face is turned to the lit land overhead.
-float arched(vec3 n) { return max(dot(n,normalize(vec3(0.62,0.50,-0.35))),0.0); }
+// Where the lit land overhead is, and how a face is turned to it.
+const vec3 ARCHED=vec3(0.713,0.575,-0.402);
+float arched(vec3 n) { return max(dot(n,ARCHED),0.0); }
 // Far things go over into the air before them.
 vec3 hazed(vec3 c,vec3 v,float far) {
  vec3 air=Blue*0.50+Gold*0.13*(0.4+pow(max(dot(v,Sun),0.0),6.0));
